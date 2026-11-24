@@ -18,8 +18,8 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,16 +33,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -55,17 +57,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,8 +80,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -89,6 +89,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
@@ -106,14 +109,15 @@ import com.tohutohu.herdrcompanion.ui.ContextGauge
 import com.tohutohu.herdrcompanion.ui.ExpandingContent
 import com.tohutohu.herdrcompanion.ui.SwapContent
 import com.tohutohu.herdrcompanion.ui.SyncIndicator
+import com.tohutohu.herdrcompanion.ui.UiMotion
 import com.tohutohu.herdrcompanion.ui.agentSettingsLabel
 import com.tohutohu.herdrcompanion.ui.changedInPlace
-import com.tohutohu.herdrcompanion.ui.pausePlacementOnChange
 import com.tohutohu.herdrcompanion.ui.costLabel
 import com.tohutohu.herdrcompanion.ui.input.ListBulletTransformation
 import com.tohutohu.herdrcompanion.ui.input.ListPasteScope
 import com.tohutohu.herdrcompanion.ui.input.applyListTyping
 import com.tohutohu.herdrcompanion.ui.input.listKeyEdit
+import com.tohutohu.herdrcompanion.ui.pausePlacementOnChange
 import com.tohutohu.herdrcompanion.ui.sessions.SessionActionMenuItems
 import com.tohutohu.herdrcompanion.ui.sessions.toSessionRef
 import com.tohutohu.herdrcompanion.ui.statusStyle
@@ -212,6 +216,13 @@ fun SessionDetailScreen(
             }
         }
     }
+    // A message arriving while the reader is up in the conversation is not
+    // scrolled to; a button below offers it, until the reader is back there.
+    val nearNewest by remember {
+        derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= followSlack }
+    }
+    var unseen by remember(state.sessionId) { mutableStateOf(false) }
+    LaunchedEffect(nearNewest) { if (nearNewest) unseen = false }
     // The session and its messages arrive from the database a few frames after
     // the screen opens, while it is still sliding in. What that first load
     // brings (the messages, the resume bar, the pinned panel) is put in place;
@@ -234,6 +245,7 @@ fun SessionDetailScreen(
             return@LaunchedEffect
         }
         if (prev == null) return@LaunchedEffect
+        if (lastId != prev && (!followNewest || listState.isScrollInProgress) && !nearNewest) unseen = true
         // A fling still in progress is the reader's own; it decides followNewest when it stops.
         val atNewest = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         if (followNewest && !atNewest && !listState.isScrollInProgress) listState.animateScrollToItem(0)
@@ -641,6 +653,15 @@ fun SessionDetailScreen(
                     }
                 }
                 BottomPullIndicator(pull, refreshing = state.pullRefreshing)
+                JumpToNewestButton(
+                    visible = unseen && !nearNewest,
+                    onClick = {
+                        unseen = false
+                        readFromStart = false
+                        followNewest = true
+                        scope.launch { listState.animateScrollToItem(0) }
+                    },
+                )
                 PinnedFlowStack(
                     stack = stack,
                     animate = settled,
@@ -690,6 +711,35 @@ private sealed interface ListEntry {
 }
 
 private const val ITEM_ANIMATION_MS = 260
+
+/** Rises from the bottom of the conversation when something new came in below the reader. */
+@Composable
+private fun BoxScope.JumpToNewestButton(visible: Boolean, onClick: () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(UiMotion.resize()) { it / 2 } + fadeIn(tween(UiMotion.FadeInMs)),
+        exit = slideOutVertically(UiMotion.resize()) { it / 2 } + fadeOut(tween(UiMotion.FadeOutMs)),
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            shadowElevation = 3.dp,
+            modifier = Modifier.testTag("jumpToNewest"),
+        ) {
+            Row(
+                Modifier.padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Default.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("New messages", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
 
 @Composable
 private fun BoxScope.PinnedFlowStack(
