@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tohutohu.herdrcompanion.data.api.NoteDto
+import com.tohutohu.herdrcompanion.ui.UiMotion
 import kotlinx.coroutines.delay
 import kotlin.time.Clock
 
@@ -78,7 +79,7 @@ internal fun SessionNotesBar(sessionId: String, state: SessionNotesState, notes:
     Column(
         Modifier
             .fillMaxWidth()
-            .animateContentSize()
+            .animateContentSize(UiMotion.resize())
             .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 2.dp)
             .testTag("sessionNotes"),
     ) {

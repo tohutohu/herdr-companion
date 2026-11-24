@@ -2,10 +2,9 @@ package com.tohutohu.herdrcompanion.ui.detail
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tohutohu.herdrcompanion.ui.ExpandChevron
+import com.tohutohu.herdrcompanion.ui.UiMotion
 
 /**
  * Pinned over the top of the message list. Tapping an entry scrolls to its
@@ -46,7 +46,7 @@ fun FlowStackPanel(
 ) {
     if (stack.isEmpty) return
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Surface(tonalElevation = 3.dp, shadowElevation = 4.dp, modifier = modifier.fillMaxWidth().animateContentSize()) {
+    Surface(tonalElevation = 3.dp, shadowElevation = 4.dp, modifier = modifier.fillMaxWidth().animateContentSize(UiMotion.resize())) {
         Column(Modifier.padding(vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -63,8 +63,9 @@ fun FlowStackPanel(
             }
             AnimatedVisibility(
                 visible = expanded && stack.reports.isNotEmpty(),
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
+                // The panel sizes itself; expanding here too would make it chase this.
+                enter = fadeIn(tween(UiMotion.FadeInMs)),
+                exit = fadeOut(tween(UiMotion.FadeOutMs)),
             ) {
                 val scroll = rememberScrollState()
                 // Keep the newest report in view; older ones scroll inside the panel.

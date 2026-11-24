@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -198,6 +197,9 @@ fun SessionDetailScreen(
     // Whether changes scroll the newest message into view. Only the reader's
     // own scrolls decide it: where a drag (and its fling) comes to rest.
     var followNewest by rememberSaveable(state.sessionId) { mutableStateOf(true) }
+    // Resting inside the newest message, above its last lines, is reading it:
+    // being pulled back to its end on every streamed line would lose the place.
+    val followSlack = with(LocalDensity.current) { FOLLOW_SLACK.roundToPx() }
     LaunchedEffect(listState) {
         var dragged = false
         launch {
@@ -206,7 +208,7 @@ fun SessionDetailScreen(
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (!scrolling && dragged) {
                 dragged = false
-                followNewest = listState.firstVisibleItemIndex == 0
+                followNewest = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= followSlack
             }
         }
     }
@@ -232,7 +234,9 @@ fun SessionDetailScreen(
             return@LaunchedEffect
         }
         if (prev == null) return@LaunchedEffect
-        if (followNewest) listState.animateScrollToItem(0)
+        // A fling still in progress is the reader's own; it decides followNewest when it stops.
+        val atNewest = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        if (followNewest && !atNewest && !listState.isScrollInProgress) listState.animateScrollToItem(0)
     }
     // A message just written goes to the bottom, and so does the reader.
     val newestPending = pending.lastOrNull()?.localId
@@ -598,13 +602,12 @@ fun SessionDetailScreen(
                             if (sent != null || userMessage != null) {
                                 // One call for a message on its way and the message it
                                 // becomes: with the key it keeps, the bubble changes in
-                                // place, and only it is sized here as it settles.
+                                // place. It sizes its body and footer itself; sizing the
+                                // whole item again here would only chase them.
                                 UserBubble(
                                     pending = sent != null,
                                     delivery = sent?.delivery ?: Delivery.Queued.takeIf { userMessage?.queued == true },
-                                    modifier = Modifier
-                                        .animateContentSize(tween(ITEM_ANIMATION_MS))
-                                        .then(if (settled || sent != null) Modifier.animateItem(placementSpec = placement) else Modifier),
+                                    modifier = if (settled || sent != null) Modifier.animateItem(placementSpec = placement) else Modifier,
                                     onRetry = { sent?.let { onAction(SessionDetailAction.Retry(it.localId)) } },
                                     onDiscard = { sent?.let { onAction(SessionDetailAction.Discard(it.localId)) } },
                                 ) {
@@ -664,6 +667,9 @@ fun SessionDetailScreen(
 }
 
 private const val SETTLE_MS = 400L
+
+/** How far above the end of the newest message the list still follows new output. */
+private val FOLLOW_SLACK = 48.dp
 
 private enum class BottomBar { COMPOSER, RESUME, SIDE_QUESTIONS }
 
