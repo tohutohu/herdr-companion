@@ -299,7 +299,13 @@ fun SessionDetailScreen(
     // message fails to send.
     val rowsResized = pausePlacementOnChange(rows) { a, b -> changedInPlace(a, b) { it.key } }
     val pendingResized = pausePlacementOnChange(pending) { a, b -> changedInPlace(a, b) { it.localId } }
-    val pausePlacement = resizing || rowsResized || pendingResized
+    // Placements are animated only right after messages are added, removed or
+    // reordered. A row also grows by itself (an image loads, a long line wraps
+    // differently) without any change seen here, and the rows above it would
+    // then trail behind it and overlap it while the reader scrolls.
+    val keys = remember(entries) { entries.map { it.key } }
+    val keysChanged = pausePlacementOnChange(keys)
+    val pausePlacement = !keysChanged || resizing || rowsResized || pendingResized
 
     // btw: Claude answers questions on the side of a session it can be sent to.
     val sideAvailable = sideQuestions != null && session != null && session.provider == "claude" && session.canSend
