@@ -204,16 +204,31 @@ fun SessionDetailScreen(
     // Resting inside the newest message, above its last lines, is reading it:
     // being pulled back to its end on every streamed line would lose the place.
     val followSlack = with(LocalDensity.current) { FOLLOW_SLACK.roundToPx() }
+    // Set from the reader's drag until the scroll it started comes to rest.
+    val readerScrolling = remember { booleanArrayOf(false) }
     LaunchedEffect(listState) {
-        var dragged = false
         launch {
-            listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) dragged = true }
+            listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) readerScrolling[0] = true }
         }
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling && dragged) {
-                dragged = false
+            if (!scrolling && readerScrolling[0]) {
+                readerScrolling[0] = false
                 followNewest = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= followSlack
             }
+        }
+    }
+    // The list keeps its bottom in place, so a message growing below what the
+    // reader is looking at (streamed output, a loading image) pushes it up.
+    // Unless the list follows the newest output, scroll by the growth so the
+    // lines being read stay where they are.
+    LaunchedEffect(listState) {
+        var sizes = emptyMap<Any, Int>()
+        snapshotFlow { listState.layoutInfo }.collect { info ->
+            val now = info.visibleItemsInfo.associate { it.key to it.size }
+            val grown = now.entries.sumOf { (key, size) -> sizes[key]?.let { size - it } ?: 0 }
+            sizes = now
+            val following = followNewest && !readerScrolling[0] && !readFromStart
+            if (grown != 0 && !following) listState.dispatchRawDelta(grown.toFloat())
         }
     }
     // A message arriving while the reader is up in the conversation is not
