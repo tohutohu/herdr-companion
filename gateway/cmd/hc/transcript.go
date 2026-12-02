@@ -143,6 +143,10 @@ func renderRow(w io.Writer, r row, o renderOpts) {
 		case model.BlockImage:
 			fmt.Fprintf(w, "[image %d]\n", i)
 		case model.BlockFile:
+			if b.URL != "" && o.short != "" {
+				fmt.Fprintf(w, "[image file %s · to see it: hc images %s %q --save DIR]\n", fileRef(b), o.short, b.Path)
+				continue
+			}
 			fmt.Fprintf(w, "[file %s]\n", fileRef(b))
 		default:
 			fmt.Fprintln(w, cut(strings.TrimRight(b.Text, "\n"), o.maxChars, "hc read "+o.short+" --msg "+shortMsgID(m.ID)))
@@ -312,6 +316,14 @@ func markAt(msgs []model.Message) (readMark, bool) {
 }
 
 func messageHash(m model.Message) string {
+	// The URL of a file's picture changes with the file, not the message.
+	blocks := append([]model.Block(nil), m.Blocks...)
+	for i := range blocks {
+		if blocks[i].Type == model.BlockFile {
+			blocks[i].URL = ""
+		}
+	}
+	m.Blocks = blocks
 	b, _ := json.Marshal(m)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])

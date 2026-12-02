@@ -192,6 +192,7 @@ func (a *app) commands() map[string]func([]string) error {
 		"search":    a.cmdSearch,
 		"read":      a.cmdRead,
 		"export":    a.cmdExport,
+		"images":    a.cmdImages,
 		"changes":   a.cmdChanges,
 		"wait":      a.cmdWait,
 		"until":     a.cmdUntil,

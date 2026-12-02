@@ -50,7 +50,7 @@ var commandGroups = []struct {
 	title string
 	names []string
 }{
-	{"Look", []string{"ls", "search", "show", "read", "export", "link"}},
+	{"Look", []string{"ls", "search", "show", "read", "export", "images", "link"}},
 	{"Wait", []string{"until", "wait", "changes"}},
 	{"Act", []string{"send", "answer", "start", "archive", "resume"}},
 	{"Settings", []string{"model", "effort", "mode", "interrupt"}},
@@ -354,6 +354,38 @@ FLAGS
 
 OUTPUT
   The path, then the message and byte counts.
+`},
+	{"images", "screenshots and other images a session made", `hc images — look at the images a session made
+
+USE WHEN
+  A session reports a screenshot or another picture and you want to see it yourself
+  instead of trusting its description. Works from another machine too.
+
+USAGE
+  hc images ID [NAME...] [--all] [--limit N]           list them, newest first
+  hc images ID [NAME...] --save DIR [--max PX]         download them, then open the files
+
+  NAME is a file name, a path or a folder as listed (docs/screenshots).
+
+FLAGS
+  --save DIR   download to DIR, keeping their folders; prints one path per line
+  --max PX     (with --save) scale down to PX pixels on the longer side (16 to 4096);
+               a scaled PNG without transparency becomes a .jpg
+  --all        every image in the session's folder, also from before the session
+  --limit N    most images to list (default 200, at most 1000)
+
+OUTPUT
+  in /Users/me/workspace/app, newest first:
+      5m  1280x2856  412 KB  docs/screenshots/home.png  (named in the conversation)
+  PNG and JPEG only. Without --all: files changed since the session began (sessions
+  sharing a folder see each other's) and files its agent named. Dependency, build and
+  hidden folders are left out, and so are files outside the session's folder.
+
+EXAMPLES
+  hc images a9b7 docs/screenshots --save /tmp/shots --max 1600
+
+SEE ALSO
+  hc read ID
 `},
 	{"until", "block until sessions reach a state: needs input, done, failed ...", `hc until — block until sessions reach a state
 

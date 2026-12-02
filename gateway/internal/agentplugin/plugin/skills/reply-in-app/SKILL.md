@@ -13,6 +13,15 @@ Opening an image with a tool shows it in the conversation. No need to add its pa
 - Codex: open it with `view_image`. Only files inside the cwd are shown; copy one from outside into the cwd first.
 - DeepSeek Harness: open it with its file-reading tool, or write its path in the reply as below.
 
+### Screenshots and pictures that are the result of the work
+
+The user and supervising agents look at these themselves, later and from other machines:
+
+- Save them as PNG or JPEG inside the cwd: the project's own place for them, else `docs/screenshots/`. Pictures left in `/tmp` or a scratchpad cannot be opened afterwards.
+- Name each one in the final report by its full relative path (`docs/screenshots/home.png`), with what it shows. The app puts the picture under the message. For many, name the important ones and the folder.
+- Everything changed there since the session began is also listed under Images in the session's menu, and by `hc images ID`.
+- Do not save screens that show passwords, tokens or other people's data.
+
 ## HTML, Markdown and other files
 
 A path written in the reply text gets a file chip the user can tap to open. A chip appears when:

@@ -35,6 +35,8 @@ type fakeGateway struct {
 	replies map[string]any
 	// onList lets a test change state when the session list is read.
 	onList func()
+	// images answers /v1/sessions/ID/images; nil is a Gateway without it (404).
+	images any
 	// notes, when set, serves the note endpoints and puts notes on sessions.
 	notes *notes.Store
 	// favorites, when set, serves the favorite folder endpoints.
@@ -98,6 +100,19 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(g.search(r.URL.Query()))
+		return
+	case strings.HasSuffix(path, "/images") && g.images != nil:
+		writeJSON(g.images)
+		return
+	case strings.HasSuffix(path, "/images/content"):
+		w.Header().Set("Content-Type", "image/png")
+		if r.URL.Query().Get("max") != "" {
+			w.Header().Set("Content-Type", "image/jpeg")
+		}
+		io.WriteString(w, "bytes of "+r.URL.Query().Get("path"))
+		return
+	case strings.HasSuffix(path, "/images"):
+		w.WriteHeader(http.StatusNotFound)
 		return
 	case strings.HasSuffix(path, "/messages"):
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/sessions/"), "/messages")

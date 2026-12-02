@@ -190,6 +190,8 @@ Gateway が動かすセッションは、プロセスが無い間（Gateway の�
 | POST | `/v1/sessions/archive` | 要 | 一括アーカイブ |
 | POST | `/v1/sessions/{id}/resume` | 要 | 停止中のセッションを再開 |
 | GET | `/v1/sessions/{id}/messages/{mid}/images/{n}` | 要 | メッセージ内の画像 |
+| GET | `/v1/sessions/{id}/images` | 要 | 作業フォルダの画像の一覧（[下記](#セッションの画像)） |
+| GET | `/v1/sessions/{id}/images/content` | 要 | 作業フォルダの画像（原寸・縮小） |
 | GET | `/v1/sessions/{id}/files` | 要 | ディレクトリ一覧 |
 | GET | `/v1/sessions/{id}/files/content` | 要 | ファイル本体 |
 | GET | `/v1/sessions/{id}/files/stat` | 要 | ファイル情報 |
@@ -645,6 +647,53 @@ Claude Code の `/btw` と同じ脇道の質問。セッションの会話を文
 | `GET /v1/sessions/{id}/files/content` | `path`（必須）、`download=1` | ファイル本体。通常は 10 MiB まで（超えると `413`）。`download=1` はサイズ無制限・`Content-Disposition: attachment`・Range 対応 |
 
 `previewable` は 10 MiB 以下の `image/*` または `text/*`。
+
+## セッションの画像
+
+セッションが作ったスクリーンショットなどを、作業フォルダから一覧して見るための API。対応は `GET /v1/capabilities` の
+`sessionImages: true` で分かる。対応前の Gateway は `404` を返す（その場合も `files?path=docs/screenshots` と
+`files/content?path=…` で原寸の画像は取れる）。
+
+### `GET /v1/sessions/{id}/images`
+
+| パラメータ | 説明 |
+|---|---|
+| `scope` | `session`（既定）は会話の開始以降に更新された画像と、エージェントの返答がファイル名を挙げた画像。`all` は作業フォルダの画像すべて |
+| `limit` | 1〜1000（既定 200） |
+
+```json
+{
+  "root": "/Users/…/app",
+  "since": "2026-12-02T21:00:00+09:00",
+  "images": [
+    {
+      "path": "docs/screenshots/home.png", "name": "home.png", "size": 421034,
+      "width": 1280, "height": 2856, "contentType": "image/png",
+      "modifiedAt": "2026-12-03T00:58:00+09:00", "mentioned": true,
+      "url": "/v1/sessions/claude:…/images/content?path=docs%2Fscreenshots%2Fhome.png&v=…",
+      "thumbnailUrl": "…&max=480"
+    }
+  ],
+  "more": false
+}
+```
+
+- 新しい順。`more: true` は、`limit` を超えたか、フォルダが大きすぎて途中で探すのをやめた（20 万件または 3 秒）ことを示す。
+- 対象は中身が PNG・JPEG のファイルだけ。探す場所はセッションの `cwd` と、そのセッションが以前いた作業フォルダ。アップロード用ディレクトリは含まない。
+- 隠しフォルダ（`.playwright-mcp` を除く）、`node_modules`・`vendor`・`intermediates` などの依存物・中間生成物、シンボリックリンクの先は探さない。返答が挙げた画像は、その中にあっても載る。
+- 画像の作り手は記録されない。`scope=session` は更新日時で選ぶので、同じフォルダで並行する別セッションの画像も載る。更新日時を保ってコピーした古い画像は `all` でだけ出る。
+- `v` は更新日時から作る。画像が置き換わると URL が変わるので、URL 単位でキャッシュしてよい。
+
+### `GET /v1/sessions/{id}/images/content`
+
+| パラメータ | 説明 |
+|---|---|
+| `path`（必須） | 一覧の `path`。作業フォルダの外（`..`、絶対パス、リンク経由）と `.ssh` などは `403`、PNG・JPEG でなければ `415` |
+| `max` | 長辺のピクセル数（16〜4096）。それより大きい画像は縮小して返す。透過がなければ JPEG、あれば PNG。6,400 万画素を超える画像の縮小は `413` |
+
+`max` なしは原寸のファイルそのもの（サイズ無制限、Range 対応）。`ETag` と `If-None-Match`（`304`）に対応する。
+
+メッセージの `file` ブロックが実在する PNG・JPEG を指すときは、`url` にこの URL が付く。クライアントは `&max=` を足して本文中に表示できる。
 
 ## localhost の転送
 

@@ -692,6 +692,8 @@ Full request and response shapes, auth and connection details: [api.md](api.md).
 | POST | `/v1/sessions/{id}/seen` | mark a finished turn seen (clears `unread`); `{ok}` |
 | POST | `/v1/sessions/{id}/reload` | `{shown[]}` drop the provider's caches, read again → `{session, messages, findings[]}` (see Dead letters) |
 | GET | `/v1/sessions/{id}/messages/{mid}/images/{n}` | inline image bytes |
+| GET | `/v1/sessions/{id}/images` | PNG/JPEG files in the folders the session worked in, newest first (`internal/files/images.go`) |
+| GET | `/v1/sessions/{id}/images/content` | one of them, as it is or scaled down with `max` |
 | GET | `/v1/sessions/{id}/files?path=` | directory listing |
 | GET | `/v1/sessions/{id}/files/content?path=` | file bytes |
 | POST | `/v1/uploads` | streamed raw body up to 500 MiB, optional `Content-Disposition` file name → `{id, name}` (deleted after 24 h) |
