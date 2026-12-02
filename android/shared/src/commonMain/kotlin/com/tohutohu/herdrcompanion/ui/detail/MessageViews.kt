@@ -154,9 +154,36 @@ fun MessageBlocks(
             message.blocks.forEach { block ->
                 BlockView(message.role, block, resolveUrl, formatFileSize, onOpenFile, onOpenImage, interactionsEnabled, onRespond, onOpenSession)
             }
+            FilePictures(message.blocks, resolveUrl, onOpenFile)
         }
     }
 }
+
+/**
+ * The pictures among the files a message names, such as the screenshots of a
+ * final report, on one line below its file chips. The gateway gives the URL
+ * only for a PNG or JPEG that exists.
+ */
+@Composable
+private fun FilePictures(blocks: List<BlockDto>, resolveUrl: (String) -> String, onOpenFile: (String, Int) -> Unit) {
+    val pictures = blocks.filter { it.type == "file" && it.url != null && it.path != null }.distinctBy { it.path }
+    if (pictures.isEmpty()) return
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(pictures) { block ->
+            AsyncImage(
+                model = resolveUrl("${block.url}&max=$FILE_PICTURE_PX"),
+                contentDescription = block.path,
+                contentScale = ContentScale.Fit,
+                // The height is fixed so loading does not move the text being read.
+                modifier = Modifier.height(200.dp).widthIn(max = 320.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onOpenFile(block.path.orEmpty(), 0) },
+            )
+        }
+    }
+}
+
+private const val FILE_PICTURE_PX = 960
 
 /**
  * Images tools brought back. One shows as in a message; several scroll

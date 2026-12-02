@@ -7,6 +7,11 @@ import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,6 +49,7 @@ fun SessionDetailRoute(
     onBack: () -> Unit,
     onOpenFile: (String, Int) -> Unit,
     onOpenImage: (String) -> Unit,
+    onOpenImages: () -> Unit,
     onOpenSession: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -124,6 +130,16 @@ fun SessionDetailRoute(
             drafts = context.container.composerDrafts,
             sideQuestions = context.container.sideQuestions,
             notes = context.container.sessionNotes,
+            extraMenuItems = { dismiss ->
+                DropdownMenuItem(
+                    text = { Text("Images") },
+                    leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
+                    onClick = {
+                        dismiss()
+                        onOpenImages()
+                    },
+                )
+            },
             onAction = { action ->
                 when (action) {
                     SessionDetailAction.Back -> onBack()

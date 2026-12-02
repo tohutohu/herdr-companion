@@ -235,6 +235,23 @@ data class FileInfoDto(
 @Serializable
 data class FilesResponse(val root: String, val entries: List<FileEntryDto>)
 
+/** A PNG or JPEG in a session's folder; [url] and [thumbnailUrl] are gateway-relative and change with the file. */
+@Serializable
+data class SessionImageDto(
+    val path: String,
+    val name: String,
+    val size: Long = 0,
+    val width: Int = 0,
+    val height: Int = 0,
+    val modifiedAt: String = "",
+    val mentioned: Boolean = false,
+    val url: String,
+    val thumbnailUrl: String,
+)
+
+@Serializable
+data class SessionImagesResponse(val images: List<SessionImageDto> = emptyList(), val more: Boolean = false)
+
 /** One rate-limit window of a subscription (Claude's 5h / weekly, Codex's weekly). */
 @Serializable
 data class UsageWindowDto(

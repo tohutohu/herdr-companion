@@ -320,6 +320,16 @@ class GatewayApi(
         }
     }
 
+    /**
+     * The images in the session's folder, newest first: those of this session, or [all] of them.
+     * Null from a gateway that cannot list them: it answers 404.
+     */
+    suspend fun sessionImages(id: String, all: Boolean): SessionImagesResponse? = try {
+        get(url("v1", "sessions", id, "images", query = mapOf("scope" to if (all) "all" else "session")))
+    } catch (error: GatewayException) {
+        if (error.code == 404) null else throw error
+    }
+
     suspend fun fileStat(id: String, path: String): FileInfoDto =
         get(url("v1", "sessions", id, "files", "stat", query = mapOf("path" to path)))
 
