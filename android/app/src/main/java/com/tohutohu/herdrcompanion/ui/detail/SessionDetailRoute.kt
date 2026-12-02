@@ -8,7 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -49,7 +49,7 @@ fun SessionDetailRoute(
     onBack: () -> Unit,
     onOpenFile: (String, Int) -> Unit,
     onOpenImage: (String) -> Unit,
-    onOpenImages: () -> Unit,
+    onOpenFiles: () -> Unit,
     onOpenSession: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -132,11 +132,11 @@ fun SessionDetailRoute(
             notes = context.container.sessionNotes,
             extraMenuItems = { dismiss ->
                 DropdownMenuItem(
-                    text = { Text("Images") },
-                    leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
+                    text = { Text("Files") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null) },
                     onClick = {
                         dismiss()
-                        onOpenImages()
+                        onOpenFiles()
                     },
                 )
             },

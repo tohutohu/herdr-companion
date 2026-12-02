@@ -321,11 +321,13 @@ class GatewayApi(
     }
 
     /**
-     * The images in the session's folder, newest first: those of this session, or [all] of them.
-     * Null from a gateway that cannot list them: it answers 404.
+     * The files the conversation mentioned, the latest first: those the replies named, with [tools]
+     * also those only tool calls touched. Null from a gateway that cannot list them: it answers 404.
      */
-    suspend fun sessionImages(id: String, all: Boolean): SessionImagesResponse? = try {
-        get(url("v1", "sessions", id, "images", query = mapOf("scope" to if (all) "all" else "session")))
+    suspend fun mentionedFiles(id: String, tools: Boolean): List<MentionedFileDto>? = try {
+        get<MentionedFilesResponse>(
+            url("v1", "sessions", id, "files", "mentioned", query = mapOf("tools" to if (tools) "1" else null)),
+        ).files
     } catch (error: GatewayException) {
         if (error.code == 404) null else throw error
     }

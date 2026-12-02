@@ -215,7 +215,7 @@ fun FileViewerScreen(
 }
 
 @Composable
-private fun FileDownloadAction(available: Boolean, state: DownloadState, onDownload: () -> Unit) {
+internal fun FileDownloadAction(available: Boolean, state: DownloadState, onDownload: () -> Unit) {
     if (!available) return
     IconButton(onClick = onDownload, enabled = state !is DownloadState.Running) {
         when (state) {
@@ -227,6 +227,7 @@ private fun FileDownloadAction(available: Boolean, state: DownloadState, onDownl
             else -> Icon(
                 Icons.Default.Download,
                 contentDescription = if (state is DownloadState.Failed) "Retry download" else "Download file",
+                tint = if (state is DownloadState.Failed) MaterialTheme.colorScheme.error else LocalContentColor.current,
             )
         }
     }

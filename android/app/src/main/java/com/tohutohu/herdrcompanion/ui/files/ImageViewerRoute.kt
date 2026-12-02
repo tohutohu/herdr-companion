@@ -10,7 +10,7 @@ import androidx.core.view.WindowCompat
 
 /** Android route for the system-bar appearance used by the fullscreen viewer. */
 @Composable
-fun ImageViewerRoute(url: String, all: List<String> = emptyList(), onBack: () -> Unit) {
+fun ImageViewerRoute(url: String, onBack: () -> Unit) {
     val view = LocalView.current
     DisposableEffect(view) {
         val window = view.context.findActivity()?.window ?: return@DisposableEffect onDispose { }
@@ -19,7 +19,7 @@ fun ImageViewerRoute(url: String, all: List<String> = emptyList(), onBack: () ->
         bars.isAppearanceLightStatusBars = false
         onDispose { bars.isAppearanceLightStatusBars = wasLight }
     }
-    ImageViewerScreen(url, all, onBack)
+    ImageViewerScreen(url, onBack)
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

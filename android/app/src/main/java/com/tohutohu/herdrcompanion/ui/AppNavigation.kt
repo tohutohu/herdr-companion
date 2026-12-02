@@ -40,7 +40,7 @@ import com.tohutohu.herdrcompanion.ui.files.FileViewerScreen
 import com.tohutohu.herdrcompanion.ui.forward.LocalhostBrowserScreen
 import com.tohutohu.herdrcompanion.ui.forward.localhostTarget
 import com.tohutohu.herdrcompanion.ui.files.ImageViewerRoute
-import com.tohutohu.herdrcompanion.ui.images.SessionImagesScreenRoute
+import com.tohutohu.herdrcompanion.ui.files.SessionFilesScreenRoute
 import com.tohutohu.herdrcompanion.ui.resident.ResidentFormEntry
 import com.tohutohu.herdrcompanion.ui.resident.ResidentHomeEntry
 import com.tohutohu.herdrcompanion.ui.resident.ResidentTaskEntry
@@ -160,15 +160,15 @@ fun AppNavigation(
                     onBack = { lifecycle.ifResumed { current().back(orReplaceWith = SessionsRoute.takeIf { tab == TAB_SESSIONS }) } },
                     onOpenFile = { path, line -> lifecycle.ifResumed { current().push(FileRoute(route.sessionId, path, line)) } },
                     onOpenImage = { url -> lifecycle.ifResumed { current().push(ImageRoute(url)) } },
-                    onOpenImages = { lifecycle.ifResumed { current().push(SessionImagesRoute(route.sessionId)) } },
+                    onOpenFiles = { lifecycle.ifResumed { current().push(SessionFilesRoute(route.sessionId)) } },
                 )
             }
-            entry<SessionImagesRoute> { route ->
+            entry<SessionFilesRoute> { route ->
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
-                SessionImagesScreenRoute(
+                SessionFilesScreenRoute(
                     route.sessionId,
                     onBack = { lifecycle.ifResumed { current().back() } },
-                    onOpen = { url, all -> lifecycle.ifResumed { current().push(ImageRoute.among(url, all)) } },
+                    onOpenFile = { path -> lifecycle.ifResumed { current().push(FileRoute(route.sessionId, path)) } },
                 )
             }
             entry<LocalhostRoute> { route ->
@@ -192,7 +192,7 @@ fun AppNavigation(
             }
             entry<ImageRoute>(metadata = ScreenMotion.zoom) { route ->
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
-                ImageViewerRoute(route.url, route.all, onBack = { lifecycle.ifResumed { current().back() } })
+                ImageViewerRoute(route.url, onBack = { lifecycle.ifResumed { current().back() } })
             }
             entry<ResidentHomeRoute> {
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
