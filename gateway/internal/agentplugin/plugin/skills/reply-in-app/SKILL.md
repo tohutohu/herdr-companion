@@ -13,15 +13,6 @@ Opening an image with a tool shows it in the conversation. No need to add its pa
 - Codex: open it with `view_image`. Only files inside the cwd are shown; copy one from outside into the cwd first.
 - DeepSeek Harness: open it with its file-reading tool, or write its path in the reply as below.
 
-### Screenshots and pictures that are the result of the work
-
-The user and supervising agents look at these themselves, later and from other machines:
-
-- Save them as PNG or JPEG inside the cwd: the project's own place for them, else `docs/screenshots/`. Pictures left in `/tmp` or a scratchpad cannot be opened afterwards.
-- Name each one in the final report by its full relative path (`docs/screenshots/home.png`), with what it shows. The app puts the picture under the message. For many, name the important ones and the folder.
-- Everything changed there since the session began is also listed under Images in the session's menu, and by `hc images ID`.
-- Do not save screens that show passwords, tokens or other people's data.
-
 ## HTML, Markdown and other files
 
 A path written in the reply text gets a file chip the user can tap to open. A chip appears when:
@@ -33,6 +24,15 @@ A path written in the reply text gets a file chip the user can tap to open. A ch
 To show something interactive or a diagram, make one HTML file in the cwd. The app renders it in a WebView and loads its relative CSS, JS and images.
 
 Claude Code sessions may also have the `Artifact` tool, which publishes a page to the user's claude.ai account. Use it when the user asks for an artifact or wants to review a design there and leave comments (`ArtifactComments` reads them); put the page's link in the reply. Otherwise prefer the HTML file, which stays on this Mac.
+
+## Files that are the result of the work
+
+The user and supervising agents collect these later, also from other machines: every file with a chip in your replies is listed under Files in the session's menu and by `hc files ID`, ready to download.
+
+- Put the result inside the cwd: screenshots as PNG or JPEG in the project's own place for them, else `docs/screenshots/`. A build or document made elsewhere has no chip; copy it into the cwd.
+- In the final report write the path of every such file, one by one (`docs/screenshots/home.png`), with what it is. `docs/screenshots/*.png` or only the folder gives no chips. With more than 20, split them over messages or name the important ones.
+- A PNG or JPEG named this way is also shown as a picture under the message.
+- Do not name files with passwords or tokens, and do not save screens that show them.
 
 ## Pitfalls
 

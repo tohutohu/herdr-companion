@@ -50,7 +50,7 @@ var commandGroups = []struct {
 	title string
 	names []string
 }{
-	{"Look", []string{"ls", "search", "show", "read", "export", "images", "link"}},
+	{"Look", []string{"ls", "search", "show", "read", "export", "files", "link"}},
 	{"Wait", []string{"until", "wait", "changes"}},
 	{"Act", []string{"send", "answer", "start", "archive", "resume"}},
 	{"Settings", []string{"model", "effort", "mode", "interrupt"}},
@@ -355,34 +355,33 @@ FLAGS
 OUTPUT
   The path, then the message and byte counts.
 `},
-	{"images", "screenshots and other images a session made", `hc images — look at the images a session made
+	{"files", "files a session mentioned: list and download them", `hc files — list and download the files a session mentioned
 
 USE WHEN
-  A session reports a screenshot or another picture and you want to see it yourself
-  instead of trusting its description. Works from another machine too.
+  A session reports a file (a screenshot, a document, a build) and you want it, or want to
+  look at it yourself instead of trusting its description. Works from another machine too.
 
 USAGE
-  hc images ID [NAME...] [--all] [--limit N]           list them, newest first
-  hc images ID [NAME...] --save DIR [--max PX]         download them, then open the files
+  hc files ID [NAME...] [--tools]                    list them, latest mention first
+  hc files ID [NAME...] --save DIR [--max PX]        download them, then open the files
 
   NAME is a file name, a path or a folder as listed (docs/screenshots).
 
 FLAGS
+  --tools      also files that only its tool calls read or changed
   --save DIR   download to DIR, keeping their folders; prints one path per line
-  --max PX     (with --save) scale down to PX pixels on the longer side (16 to 4096);
-               a scaled PNG without transparency becomes a .jpg
-  --all        every image in the session's folder, also from before the session
-  --limit N    most images to list (default 200, at most 1000)
+  --max PX     (with --save) scale PNG and JPEG images down to PX pixels on the longer side
+               (16 to 4096); a scaled PNG without transparency becomes a .jpg
 
 OUTPUT
-  in /Users/me/workspace/app, newest first:
-      5m  1280x2856  412 KB  docs/screenshots/home.png  (named in the conversation)
-  PNG and JPEG only. Without --all: files changed since the session began (sessions
-  sharing a folder see each other's) and files its agent named. Dependency, build and
-  hidden folders are left out, and so are files outside the session's folder.
+    5m  412 KB  docs/screenshots/home.png
+   12m  (no longer there)  notes.md
+  The files the app shows as chips in the conversation, each once. A file is recognized when
+  a reply names its path (not a wildcard or only its folder) and it exists in the session's
+  folder at that time.
 
 EXAMPLES
-  hc images a9b7 docs/screenshots --save /tmp/shots --max 1600
+  hc files a9b7 docs/screenshots --save /tmp/shots --max 1600
 
 SEE ALSO
   hc read ID

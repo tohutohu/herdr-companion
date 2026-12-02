@@ -190,7 +190,7 @@ Gateway が動かすセッションは、プロセスが無い間（Gateway の�
 | POST | `/v1/sessions/archive` | 要 | 一括アーカイブ |
 | POST | `/v1/sessions/{id}/resume` | 要 | 停止中のセッションを再開 |
 | GET | `/v1/sessions/{id}/messages/{mid}/images/{n}` | 要 | メッセージ内の画像 |
-| GET | `/v1/sessions/{id}/images` | 要 | 作業フォルダの画像の一覧（[下記](#セッションの画像)） |
+| GET | `/v1/sessions/{id}/files/mentioned` | 要 | 会話に出たファイルの一覧（[下記](#会話に出たファイル)） |
 | GET | `/v1/sessions/{id}/images/content` | 要 | 作業フォルダの画像（原寸・縮小） |
 | GET | `/v1/sessions/{id}/files` | 要 | ディレクトリ一覧 |
 | GET | `/v1/sessions/{id}/files/content` | 要 | ファイル本体 |
@@ -648,47 +648,43 @@ Claude Code の `/btw` と同じ脇道の質問。セッションの会話を文
 
 `previewable` は 10 MiB 以下の `image/*` または `text/*`。
 
-## セッションの画像
+## 会話に出たファイル
 
-セッションが作ったスクリーンショットなどを、作業フォルダから一覧して見るための API。対応は `GET /v1/capabilities` の
-`sessionImages: true` で分かる。対応前の Gateway は `404` を返す（その場合も `files?path=docs/screenshots` と
-`files/content?path=…` で原寸の画像は取れる）。
+### `GET /v1/sessions/{id}/files/mentioned`
 
-### `GET /v1/sessions/{id}/images`
+会話の `file` ブロック（アプリがチップで出すもの）を、ファイルごとに 1 件へまとめた一覧。種類は問わない。対応は
+`GET /v1/capabilities` の `mentionedFiles: true` で分かる。対応前の Gateway は `404` を返す。
 
 | パラメータ | 説明 |
 |---|---|
-| `scope` | `session`（既定）は会話の開始以降に更新された画像と、エージェントの返答がファイル名を挙げた画像。`all` は作業フォルダの画像すべて |
-| `limit` | 1〜1000（既定 200） |
+| `tools` | 省略時は、エージェントが返答の文章で挙げたファイルだけ。`1` は、ツール呼び出し（Read・Edit など）だけに出たファイルも含める |
 
 ```json
 {
-  "root": "/Users/…/app",
-  "since": "2026-12-02T21:00:00+09:00",
-  "images": [
+  "files": [
     {
-      "path": "docs/screenshots/home.png", "name": "home.png", "size": 421034,
-      "width": 1280, "height": 2856, "contentType": "image/png",
-      "modifiedAt": "2026-12-03T00:58:00+09:00", "mentioned": true,
-      "url": "/v1/sessions/claude:…/images/content?path=docs%2Fscreenshots%2Fhome.png&v=…",
-      "thumbnailUrl": "…&max=480"
-    }
-  ],
-  "more": false
+      "path": "docs/screenshots/home.png", "name": "home.png", "size": 421034, "contentType": "image/png",
+      "modifiedAt": "2026-12-03T00:58:00+09:00",
+      "source": "reply", "messageId": "…", "mentionedAt": "2026-12-03T01:00:00+09:00",
+      "downloadUrl": "/v1/sessions/claude:…/files/content?path=docs%2Fscreenshots%2Fhome.png&download=1",
+      "thumbnailUrl": "/v1/sessions/claude:…/images/content?path=…&v=…&max=480"
+    },
+    { "path": "notes.md", "name": "notes.md", "size": 120, "source": "tool", "messageId": "…", "mentionedAt": "…", "missing": true }
+  ]
 }
 ```
 
-- 新しい順。`more: true` は、`limit` を超えたか、フォルダが大きすぎて途中で探すのをやめた（20 万件または 3 秒）ことを示す。
-- 対象は中身が PNG・JPEG のファイルだけ。探す場所はセッションの `cwd` と、そのセッションが以前いた作業フォルダ。アップロード用ディレクトリは含まない。
-- 隠しフォルダ（`.playwright-mcp` を除く）、`node_modules`・`vendor`・`intermediates` などの依存物・中間生成物、シンボリックリンクの先は探さない。返答が挙げた画像は、その中にあっても載る。
-- 画像の作り手は記録されない。`scope=session` は更新日時で選ぶので、同じフォルダで並行する別セッションの画像も載る。更新日時を保ってコピーした古い画像は `all` でだけ出る。
-- `v` は更新日時から作る。画像が置き換わると URL が変わるので、URL 単位でキャッシュしてよい。
+- 最後に挙げられたものから順。`source` は `reply`（返答の文章）か `tool`（ツール呼び出しだけ）。両方に出たファイルは `reply`。
+- `missing: true` は、挙げられたときにはあったが今は読めないもの。`downloadUrl` は付かない。
+- `thumbnailUrl` は PNG・JPEG にだけ付く。
+- `file` ブロックが付くのは、返答が書いたパスのファイルがその時点で作業フォルダにあるときだけ（1 メッセージ 20 件まで）。`*.png` のようなまとめ書きやフォルダ名、作業フォルダの外のファイルには付かない。DeepSeek Harness のセッションには `file` ブロックが無いので、一覧は空になる。
 
 ### `GET /v1/sessions/{id}/images/content`
 
 | パラメータ | 説明 |
 |---|---|
-| `path`（必須） | 一覧の `path`。作業フォルダの外（`..`、絶対パス、リンク経由）と `.ssh` などは `403`、PNG・JPEG でなければ `415` |
+| `path`（必須） | 画像のパス。作業フォルダの外（`..`、絶対パス、リンク経由）と `.ssh` などは `403`、PNG・JPEG でなければ `415` |
+| `v` | 更新日時から作った値。Gateway が返す URL に付き、画像が置き換わると変わるので、URL 単位でキャッシュしてよい |
 | `max` | 長辺のピクセル数（16〜4096）。それより大きい画像は縮小して返す。透過がなければ JPEG、あれば PNG。6,400 万画素を超える画像の縮小は `413` |
 
 `max` なしは原寸のファイルそのもの（サイズ無制限、Range 対応）。`ETag` と `If-None-Match`（`304`）に対応する。

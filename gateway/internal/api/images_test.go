@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -31,68 +30,6 @@ func writePNG(t *testing.T, path string, w, h int, at time.Time) {
 	os.Chtimes(path, at, at)
 }
 
-type imagesBody struct {
-	Root   string
-	Images []struct {
-		Path, Name, URL, ThumbnailURL string
-		Width, Height                 int
-		Mentioned                     bool
-	}
-	More  bool
-	Since *time.Time
-}
-
-func getImages(t *testing.T, body []byte) (imagesBody, string) {
-	t.Helper()
-	var res imagesBody
-	if err := json.Unmarshal(body, &res); err != nil {
-		t.Fatalf("%v: %s", err, body)
-	}
-	var names []string
-	for _, i := range res.Images {
-		names = append(names, i.Path)
-	}
-	return res, strings.Join(names, ",")
-}
-
-func Testセッションの画像一覧は開始後に変わったものと返答が挙げたものを返す(t *testing.T) {
-	ts, fp, _, tok := newTestServer(t)
-	start := time.Now().Add(-time.Hour)
-	writePNG(t, filepath.Join(fp.root, "docs/screenshots/新 画面.png"), 800, 1600, start.Add(time.Minute))
-	writePNG(t, filepath.Join(fp.root, "before.png"), 10, 10, start.Add(-time.Minute))
-	writePNG(t, filepath.Join(fp.root, "named.png"), 10, 10, start.Add(-2*time.Minute))
-	fp.history = []model.Message{
-		{ID: "a", Role: model.RoleUser, Timestamp: start, Blocks: []model.Block{model.TextBlock("go")}},
-		{ID: "b", Role: model.RoleAssistant, Timestamp: start, Blocks: []model.Block{{Type: model.BlockFile, Path: "named.png"}, {Type: model.BlockFile, Path: "gone.png"}}},
-	}
-	resp, body := do(t, ts, tok, "GET", "/v1/sessions/fake:s1/images", nil, "")
-	res, names := getImages(t, body)
-	if resp.StatusCode != 200 || names != "docs/screenshots/新 画面.png,named.png" || res.More || res.Since == nil || res.Root != fp.root {
-		t.Fatalf("%d %s", resp.StatusCode, body)
-	}
-	if res.Images[0].Mentioned || !res.Images[1].Mentioned || res.Images[0].Width != 800 {
-		t.Errorf("images = %+v", res.Images)
-	}
-
-	resp, data := do(t, ts, tok, "GET", res.Images[0].URL, nil, "")
-	if cfg, format, _ := image.DecodeConfig(bytes.NewReader(data)); resp.StatusCode != 200 || format != "png" || cfg.Width != 800 || resp.Header.Get("Content-Type") != "image/png" {
-		t.Errorf("original: %d %s %+v", resp.StatusCode, format, cfg)
-	}
-	resp, data = do(t, ts, tok, "GET", res.Images[0].ThumbnailURL, nil, "")
-	if cfg, format, _ := image.DecodeConfig(bytes.NewReader(data)); resp.StatusCode != 200 || format != "jpeg" || cfg.Width != 240 || cfg.Height != 480 || resp.Header.Get("Content-Type") != "image/jpeg" {
-		t.Errorf("thumbnail: %d %s %+v", resp.StatusCode, format, cfg)
-	}
-
-	_, body = do(t, ts, tok, "GET", "/v1/sessions/fake:s1/images?scope=all", nil, "")
-	if _, names = getImages(t, body); names != "docs/screenshots/新 画面.png,before.png,named.png" {
-		t.Errorf("all = %s", names)
-	}
-	_, body = do(t, ts, tok, "GET", "/v1/sessions/fake:s1/images?scope=all&limit=1", nil, "")
-	if res, names = getImages(t, body); names != "docs/screenshots/新 画面.png" || !res.More {
-		t.Errorf("limit = %s %v", names, res.More)
-	}
-}
-
 func Test画像は認証トークンが必要で作業フォルダの外や画像以外は返さない(t *testing.T) {
 	ts, fp, _, tok := newTestServer(t)
 	outside := t.TempDir()
@@ -102,10 +39,8 @@ func Test画像は認証トークンが必要で作業フォルダの外や画�
 	os.WriteFile(filepath.Join(fp.root, "fake.png"), []byte("text"), 0o644)
 	fp.fileRoots = []string{outside} // shared folders are not the session's pictures
 	const content = "/v1/sessions/fake:s1/images/content"
-	for _, p := range []string{"/v1/sessions/fake:s1/images", content + "?path=ok.png"} {
-		if resp, _ := do(t, ts, "", "GET", p, nil, ""); resp.StatusCode != http.StatusUnauthorized {
-			t.Errorf("%s without token = %d", p, resp.StatusCode)
-		}
+	if resp, _ := do(t, ts, "", "GET", content+"?path=ok.png", nil, ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("without token = %d", resp.StatusCode)
 	}
 	for q, want := range map[string]int{
 		"?path=ok.png":            200,
@@ -127,14 +62,6 @@ func Test画像は認証トークンが必要で作業フォルダの外や画�
 	rel, _ := filepath.Rel(fp.root, filepath.Join(outside, "secret.png"))
 	if resp, _ := do(t, ts, tok, "GET", content+"?path="+url.QueryEscape(rel), nil, ""); resp.StatusCode != 403 {
 		t.Errorf("%s = %d", rel, resp.StatusCode)
-	}
-	for q, want := range map[string]int{"?scope=other": 400, "?limit=0": 400, "?limit=x": 400} {
-		if resp, _ := do(t, ts, tok, "GET", "/v1/sessions/fake:s1/images"+q, nil, ""); resp.StatusCode != want {
-			t.Errorf("%s = %d", q, resp.StatusCode)
-		}
-	}
-	if resp, _ := do(t, ts, tok, "GET", "/v1/sessions/fake:nope/images", nil, ""); resp.StatusCode != 404 {
-		t.Errorf("unknown session = %d", resp.StatusCode)
 	}
 }
 

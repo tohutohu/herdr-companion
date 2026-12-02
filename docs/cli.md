@@ -17,7 +17,7 @@
 
 | 分類 | コマンド |
 |---|---|
-| 見る | `ls` `search` `show` `read` `export` `images` `link` |
+| 見る | `ls` `search` `show` `read` `export` `files` `link` |
 | 待つ | `until` `wait` `changes` |
 | 操作 | `send` `answer` `start` `archive` `resume` |
 | 設定 | `model` `effort` `mode` `interrupt` |
@@ -27,7 +27,7 @@
 | その他 | `usage` `guide` `version` `update` |
 
 - `hc search WORD...` はアーカイブ済みも含めてセッションを探す。すべての語がタイトル・プロジェクト・フォルダ・ID・最後のメッセージのどこかに含まれるものを新しい順に出す。シェルで引用符に囲んだ引数（`hc search "login bug"`）はフレーズとして探す。`--text` で会話の本文も対象にする。`--active` / `--archived` で片方に絞り、`--limit N`（既定 20、0 で全件）で件数を変える。検索は Gateway の索引（`GET /v1/sessions/search`）で行い、対応前の Gateway には `hc` が一覧と会話を読んで自分で探す（`--text` は時間がかかる）。
-- `hc images ID` はセッションが作ったスクリーンショットなどの画像（作業フォルダの PNG・JPEG）を新しい順に出す。`--save DIR` で手元に落とすので、別の端末の監督役エージェントも自分の目で確かめられる。`hc images ID docs/screenshots --save DIR --max 1600` のようにファイル名・フォルダで絞り、縮小できる。既定はセッション開始以降の画像と返答が挙げた画像で、`--all` は作業フォルダの全部（[api.md](api.md#セッションの画像)）。`hc read` は返答が挙げた画像に、それを落とすコマンドを添える。
+- `hc files ID` は会話に出たファイル（アプリのファイルチップ）を、最後に挙げられた順に 1 件ずつ出す。`--save DIR` で手元に落とすので、別の端末の監督役エージェントも成果物を受け取れる。`hc files ID docs/screenshots --save DIR --max 1600` のようにファイル名・フォルダで選び、画像は縮小できる。既定は返答の文章が挙げたファイルだけで、`--tools` でツール呼び出しだけに出たファイルも含める（[api.md](api.md#会話に出たファイル)）。`hc read` はファイルを挙げた返答に、落とすコマンドを添える。
 - `hc link ID...` はセッションごとに `[短い ID](hc://session/<ID>)` の Markdown リンクを出す。返答に書くと、アプリ（Android・Mac UI）でタップしてそのセッションを開ける。
 - `hc start` は Gateway が起動し、すぐにセッション ID を返す（`started claude:<id>`）。`--provider` は `claude`（既定）/ `codex` / `dsh`。
 - `hc start --translation` は翻訳モードで起動する。プロンプトは Gateway の翻訳で英語にして送られ、英語の返答はアプリで日本語に訳して表示される。付けなければ Gateway の既定のまま。

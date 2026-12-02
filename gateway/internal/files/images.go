@@ -2,7 +2,6 @@ package files
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"errors"
 	"image"
@@ -11,9 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-	"time"
 
 	"golang.org/x/image/draw"
 )
@@ -22,26 +19,9 @@ import (
 // whatever their name says.
 var ErrNotImage = errors.New("not a PNG or JPEG image")
 
-const (
-	// maxImagePixels bounds the memory a scaled copy takes to decode; larger
-	// pictures are served only as they are.
-	maxImagePixels = 64_000_000
-	// A scan stops after this many directory entries or this long, so a
-	// session in a huge folder (or the home directory) still answers.
-	maxScanEntries = 200_000
-	maxScanTime    = 3 * time.Second
-)
-
-// Image describes a picture in a session's workspace.
-type Image struct {
-	Path        string    `json:"path"` // relative to the first root; absolute in another one
-	Name        string    `json:"name"`
-	Size        int64     `json:"size"`
-	Width       int       `json:"width"` // as shown, after any JPEG rotation
-	Height      int       `json:"height"`
-	ContentType string    `json:"contentType"`
-	ModifiedAt  time.Time `json:"modifiedAt"`
-}
+// maxImagePixels bounds the memory a scaled copy takes to decode; larger
+// pictures are served only as they are.
+const maxImagePixels = 64_000_000
 
 // IsImagePath reports whether p is named like a picture this package serves.
 func IsImagePath(p string) bool {
@@ -50,121 +30,6 @@ func IsImagePath(p string) bool {
 		return true
 	}
 	return false
-}
-
-// Directories of dependencies and build intermediates: their pictures are not
-// something a session made to be looked at. Hidden directories are skipped
-// too, except where Playwright's MCP server saves its screenshots.
-var skippedDirs = map[string]bool{
-	"node_modules": true, "vendor": true, "Pods": true, "DerivedData": true, "venv": true,
-	"__pycache__": true, "site-packages": true, "intermediates": true, "Library": true,
-}
-
-func skipDir(name string) bool {
-	return skippedDirs[name] || (strings.HasPrefix(name, ".") && name != ".playwright-mcp")
-}
-
-// FindImages returns the pictures under roots changed at or after since (a
-// zero since takes all), the newest first and at most limit. more is true
-// when there are others, or the scan stopped early. Symbolic links are not
-// followed. Folders near the root are read first.
-func FindImages(ctx context.Context, roots []string, since time.Time, limit int) (images []Image, more bool, err error) {
-	if len(roots) == 0 || roots[0] == "" {
-		return nil, false, ErrNoRoot
-	}
-	type found struct {
-		path string
-		mod  time.Time
-	}
-	var all []found
-	seen := map[string]bool{}
-	var queue []string
-	for _, root := range roots {
-		if real, err := Resolve([]string{root}, root); err == nil {
-			queue = append(queue, real)
-		}
-	}
-	deadline := time.Now().Add(maxScanTime)
-	entries := 0
-scan:
-	for len(queue) > 0 {
-		dir := queue[0]
-		queue = queue[1:]
-		if seen[dir] {
-			continue
-		}
-		seen[dir] = true
-		if err := ctx.Err(); err != nil {
-			return nil, false, err
-		}
-		if time.Now().After(deadline) {
-			more = true
-			break
-		}
-		des, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, de := range des {
-			if entries++; entries > maxScanEntries {
-				more = true
-				break scan
-			}
-			p := filepath.Join(dir, de.Name())
-			if de.IsDir() {
-				if !skipDir(de.Name()) && !deniedNames[de.Name()] {
-					queue = append(queue, p)
-				}
-				continue
-			}
-			if !de.Type().IsRegular() || !IsImagePath(p) {
-				continue
-			}
-			if st, err := de.Info(); err == nil && !st.ModTime().Before(since) {
-				all = append(all, found{p, st.ModTime()})
-			}
-		}
-	}
-	sort.Slice(all, func(i, j int) bool {
-		if !all[i].mod.Equal(all[j].mod) {
-			return all[i].mod.After(all[j].mod)
-		}
-		return all[i].path < all[j].path
-	})
-	images = []Image{}
-	for _, f := range all {
-		if len(images) == limit {
-			more = true
-			break
-		}
-		// A picture still being written, or something else named like one.
-		if img, err := StatImage(roots, f.path); err == nil {
-			images = append(images, *img)
-		}
-	}
-	return images, more, nil
-}
-
-// StatImage describes the picture at p without decoding its pixels.
-func StatImage(roots []string, p string) (*Image, error) {
-	f, st, ctype, err := OpenImage(roots, p)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	cfg, _, err := image.DecodeConfig(f)
-	if err != nil {
-		return nil, ErrNotImage
-	}
-	w, h := cfg.Width, cfg.Height
-	if ctype == "image/jpeg" && orientation(f) >= 5 {
-		w, h = h, w
-	}
-	path := f.Name()
-	if root, err := filepath.EvalSymlinks(roots[0]); err == nil && within(root, path) {
-		path, _ = filepath.Rel(root, path)
-	}
-	return &Image{Path: path, Name: filepath.Base(path), Size: st.Size(), Width: w, Height: h, ContentType: ctype, ModifiedAt: st.ModTime()}, nil
 }
 
 // OpenImage opens a PNG or JPEG inside roots, told by its content: a file

@@ -35,8 +35,8 @@ type fakeGateway struct {
 	replies map[string]any
 	// onList lets a test change state when the session list is read.
 	onList func()
-	// images answers /v1/sessions/ID/images; nil is a Gateway without it (404).
-	images any
+	// files answers /v1/sessions/ID/files/mentioned; nil is a Gateway without it (404).
+	files []map[string]any
 	// notes, when set, serves the note endpoints and puts notes on sessions.
 	notes *notes.Store
 	// favorites, when set, serves the favorite folder endpoints.
@@ -101,18 +101,19 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(g.search(r.URL.Query()))
 		return
-	case strings.HasSuffix(path, "/images") && g.images != nil:
-		writeJSON(g.images)
+	case strings.HasSuffix(path, "/files/mentioned"):
+		if g.files == nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		writeJSON(map[string]any{"files": g.files})
 		return
-	case strings.HasSuffix(path, "/images/content"):
+	case strings.HasSuffix(path, "/files/content"), strings.HasSuffix(path, "/images/content"):
 		w.Header().Set("Content-Type", "image/png")
 		if r.URL.Query().Get("max") != "" {
 			w.Header().Set("Content-Type", "image/jpeg")
 		}
 		io.WriteString(w, "bytes of "+r.URL.Query().Get("path"))
-		return
-	case strings.HasSuffix(path, "/images"):
-		w.WriteHeader(http.StatusNotFound)
 		return
 	case strings.HasSuffix(path, "/messages"):
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/sessions/"), "/messages")

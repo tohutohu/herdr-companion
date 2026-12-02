@@ -2,7 +2,6 @@ package files
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
@@ -35,46 +34,6 @@ func writeImage(t *testing.T, path string, w, h int, at time.Time) {
 	}
 	if !at.IsZero() {
 		os.Chtimes(path, at, at)
-	}
-}
-
-func paths(images []Image) string {
-	var out []string
-	for _, i := range images {
-		out = append(out, i.Path)
-	}
-	return strings.Join(out, ",")
-}
-
-func Test画像を新しい順に探し依存物や隠しフォルダやリンク先は含めない(t *testing.T) {
-	root, outside := setup(t)
-	os.Remove(filepath.Join(root, "logo.png")) // not decodable
-	base := time.Now().Add(-time.Hour)
-	writeImage(t, filepath.Join(root, "docs/screenshots/a.png"), 30, 60, base.Add(1*time.Minute))
-	writeImage(t, filepath.Join(root, "docs/screenshots/b.JPG"), 40, 20, base.Add(2*time.Minute))
-	writeImage(t, filepath.Join(root, ".playwright-mcp/c.jpeg"), 10, 10, base.Add(3*time.Minute))
-	writeImage(t, filepath.Join(root, "old.png"), 10, 10, base.Add(-time.Minute))
-	for _, skipped := range []string{"node_modules/x/a.png", ".git/a.png", ".venv/a.png", ".ssh/a.png", "app/build/intermediates/a.png"} {
-		writeImage(t, filepath.Join(root, skipped), 10, 10, time.Time{})
-	}
-	writeImage(t, filepath.Join(outside, "secret.png"), 10, 10, time.Time{}) // link-out
-	os.Symlink(filepath.Join(outside, "secret.png"), filepath.Join(root, "linked.png"))
-	os.WriteFile(filepath.Join(root, "fake.png"), []byte("<html>"), 0o644)
-	os.WriteFile(filepath.Join(root, "note.txt"), []byte("x"), 0o644)
-
-	images, more, err := FindImages(context.Background(), []string{root, filepath.Join(root, "docs")}, base, 10)
-	if err != nil || more {
-		t.Fatalf("more=%v err=%v", more, err)
-	}
-	if got := paths(images); got != ".playwright-mcp/c.jpeg,docs/screenshots/b.JPG,docs/screenshots/a.png" {
-		t.Errorf("images = %s", got)
-	}
-	if a := images[2]; a.Width != 30 || a.Height != 60 || a.ContentType != "image/png" || a.Size == 0 {
-		t.Errorf("a.png = %+v", a)
-	}
-	images, more, _ = FindImages(context.Background(), []string{root}, time.Time{}, 2)
-	if len(images) != 2 || !more {
-		t.Errorf("limit: %s more=%v", paths(images), more)
 	}
 }
 
@@ -179,10 +138,5 @@ func Test撮影時の向きを持つJPEGは縮小版でも正しい向きにな�
 	}
 	if r, _, blue, _ := got.At(10, 5).RGBA(); r < 0xc000 || blue > 0x4000 {
 		t.Errorf("top is not red: r=%x b=%x", r, blue)
-	}
-	root := t.TempDir()
-	os.WriteFile(filepath.Join(root, "p.jpg"), b, 0o644)
-	if info, err := StatImage([]string{root}, "p.jpg"); err != nil || info.Width != 100 || info.Height != 200 {
-		t.Errorf("stat = %+v %v", info, err)
 	}
 }

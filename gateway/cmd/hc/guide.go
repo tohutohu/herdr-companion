@@ -74,11 +74,11 @@ WORKFLOW 8 — notes: what to do with a session later
   line to send you when it holds, and what may be done after ("archive once merged").
   Read hc note ls self when you are resumed, and remove what is handled.
 
-WORKFLOW 9 — see what a session made
-  hc images ID                screenshots and other images in its folder, newest first
-  hc images ID docs/screenshots --save DIR     download them, then open the files
+WORKFLOW 9 — get what a session made
+  hc files ID                 the files its replies mentioned, latest first
+  hc files ID NAME... --save DIR     download them, then open the files
   Look before you accept a report about a screen. When you hand out work with a visible
-  result, ask for screenshots in docs/screenshots/ and their paths in the final report.
+  result, ask for screenshots in docs/screenshots/ and the path of each in the final report.
 
 RULES OF THUMB
   - Read before you answer: the user may have answered meanwhile (hc answer refuses when

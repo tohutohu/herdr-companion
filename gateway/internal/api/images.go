@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"time"
 
@@ -19,8 +18,6 @@ import (
 )
 
 const (
-	defaultImageLimit = 200
-	maxImageLimit     = 1000
 	// The longer side a client may ask a scaled copy for.
 	minImageSide = 16
 	maxImageSide = 4096
@@ -31,14 +28,6 @@ const (
 // scaling bounds how many pictures are decoded at once: each takes its
 // uncompressed size in memory.
 var scaling = make(chan struct{}, 2)
-
-type sessionImage struct {
-	files.Image
-	// Mentioned: the agent named the file in the conversation.
-	Mentioned    bool   `json:"mentioned,omitempty"`
-	URL          string `json:"url"`
-	ThumbnailURL string `json:"thumbnailUrl"`
-}
 
 // imageRoots are the folders a session worked in. Unlike roots it leaves out
 // what sessions share (uploads, saved plans).
@@ -51,110 +40,6 @@ func imageRoots(ctx context.Context, sess model.Session, p providers.Provider, n
 		roots = append(roots, fr.SessionFileRoots(ctx, nativeID)...)
 	}
 	return roots
-}
-
-// listImages lists the pictures in the session's folders. By default these
-// are the ones changed since the session began and the ones its agent named;
-// scope=all lists every one.
-func (s *Server) listImages(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	q := r.URL.Query()
-	scope := q.Get("scope")
-	if scope != "" && scope != "session" && scope != "all" {
-		s.fail(w, r, id, "list_images", badRequest("scope must be session or all"))
-		return
-	}
-	limit := defaultImageLimit
-	if raw := q.Get("limit"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 1 || n > maxImageLimit {
-			s.fail(w, r, id, "list_images", badRequest(fmt.Sprintf("limit must be from 1 to %d", maxImageLimit)))
-			return
-		}
-		limit = n
-	}
-	res, err := s.Sessions.Resolve(r.Context(), id)
-	if err != nil {
-		s.fail(w, r, id, "list_images", err)
-		return
-	}
-	sess, msgs, err := s.Sessions.Conversation(r.Context(), id)
-	if err != nil {
-		s.fail(w, r, id, "list_images", err)
-		return
-	}
-	roots := imageRoots(r.Context(), sess, res.Provider, res.NativeID)
-	var since time.Time
-	if scope != "all" {
-		since = startedAt(msgs)
-	}
-	found, more, err := files.FindImages(r.Context(), roots, since, limit)
-	if err != nil {
-		s.fail(w, r, id, "list_images", err)
-		return
-	}
-	// A picture the agent named is listed even where the scan does not look
-	// or when it is older than the session.
-	at := map[string]int{}
-	out := make([]sessionImage, 0, len(found))
-	for _, img := range found {
-		at[img.Path] = len(out)
-		out = append(out, newSessionImage(id, img))
-	}
-	for _, p := range mentionedImages(msgs) {
-		img, err := files.StatImage(roots, p)
-		if err != nil {
-			continue
-		}
-		i, ok := at[img.Path]
-		if !ok {
-			i = len(out)
-			at[img.Path] = i
-			out = append(out, newSessionImage(id, *img))
-		}
-		out[i].Mentioned = true
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].ModifiedAt.After(out[j].ModifiedAt) })
-	if len(out) > limit {
-		out, more = out[:limit], true
-	}
-	body := map[string]any{"root": sess.Cwd, "images": out, "more": more}
-	if !since.IsZero() {
-		body["since"] = since
-	}
-	writeJSONWithETag(w, r, body)
-}
-
-// startedAt is when the conversation began; zero when unknown.
-func startedAt(msgs []model.Message) time.Time {
-	for _, m := range msgs {
-		if !m.Timestamp.IsZero() {
-			return m.Timestamp
-		}
-	}
-	return time.Time{}
-}
-
-func mentionedImages(msgs []model.Message) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, m := range msgs {
-		if m.Role != model.RoleAssistant {
-			continue
-		}
-		for _, b := range m.Blocks {
-			if b.Type == model.BlockFile && files.IsImagePath(b.Path) && !seen[b.Path] {
-				seen[b.Path] = true
-				out = append(out, b.Path)
-			}
-		}
-	}
-	return out
-}
-
-func newSessionImage(id string, img files.Image) sessionImage {
-	u := imageURL(id, img.Path, img.ModifiedAt)
-	return sessionImage{Image: img, URL: u, ThumbnailURL: u + "&max=" + strconv.Itoa(thumbnailSide)}
 }
 
 // imageURL names the picture as it is now: v changes when the file does, so

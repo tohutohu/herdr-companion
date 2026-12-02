@@ -13,44 +13,6 @@ import (
 	"github.com/tohutohu/herdr-android-client/gateway/internal/model"
 )
 
-// Tool calls arrive as assistant text rendered by the Gateway; these are
-// the shapes the Android app folds too (ToolSummary.kt).
-var toolCallPrefixes = []string{
-	"Read ", "Edit ", "MultiEdit ", "Write ", "NotebookEdit ", "Glob ", "Grep ",
-	"WebFetch ", "WebSearch ", "Agent: ", "▸ ",
-}
-
-func isToolCallText(text string) bool {
-	lines := strings.Split(text, "\n")
-	if strings.HasPrefix(lines[0], "▸ ") || strings.HasPrefix(lines[0], "$ ") {
-		return true
-	}
-	if len(lines) > 1 && strings.HasPrefix(lines[1], "$ ") {
-		return true
-	}
-	if len(lines) != 1 {
-		return false
-	}
-	for _, p := range toolCallPrefixes {
-		if strings.HasPrefix(lines[0], p) {
-			return true
-		}
-	}
-	return false
-}
-
-func isActivity(role model.Role, b model.Block) bool {
-	switch {
-	case b.Type == model.BlockInteraction:
-		return false
-	case role == model.RoleTool:
-		return true
-	case role == model.RoleAssistant:
-		return b.Type == model.BlockText && isToolCallText(b.Text)
-	}
-	return false
-}
-
 // row is one item of the folded transcript: a message's prose, or a run of
 // tool calls and outputs between two pieces of prose.
 type row struct {
@@ -88,7 +50,7 @@ func foldRows(msgs []model.Message) []row {
 			}
 		}
 		for _, b := range m.Blocks {
-			activity := isActivity(m.Role, b)
+			activity := model.IsActivity(m.Role, b)
 			if b.Type == model.BlockFile {
 				// A file goes with what came before it: the file a call read,
 				// or one the prose mentions.
@@ -134,6 +96,7 @@ func renderRow(w io.Writer, r row, o renderOpts) {
 		label += " (queued, not yet read by the agent)"
 	}
 	fmt.Fprintf(w, "── %s %s · %s\n", label, clock(m.Timestamp), shortMsgID(m.ID))
+	files := 0
 	for i, b := range m.Blocks {
 		switch b.Type {
 		case model.BlockInteraction:
@@ -143,14 +106,14 @@ func renderRow(w io.Writer, r row, o renderOpts) {
 		case model.BlockImage:
 			fmt.Fprintf(w, "[image %d]\n", i)
 		case model.BlockFile:
-			if b.URL != "" && o.short != "" {
-				fmt.Fprintf(w, "[image file %s · to see it: hc images %s %q --save DIR]\n", fileRef(b), o.short, b.Path)
-				continue
-			}
+			files++
 			fmt.Fprintf(w, "[file %s]\n", fileRef(b))
 		default:
 			fmt.Fprintln(w, cut(strings.TrimRight(b.Text, "\n"), o.maxChars, "hc read "+o.short+" --msg "+shortMsgID(m.ID)))
 		}
+	}
+	if files > 0 && o.short != "" {
+		fmt.Fprintf(w, "(to get files: hc files %s [NAME...] --save DIR)\n", o.short)
 	}
 }
 
@@ -368,7 +331,7 @@ func writeMarkdown(w io.Writer, s model.Session, msgs []model.Message) {
 			case model.BlockFile:
 				fmt.Fprintf(w, "[file %s]\n", fileRef(b))
 			default:
-				if isActivity(m.Role, b) {
+				if model.IsActivity(m.Role, b) {
 					fmt.Fprintf(w, "```\n%s\n```\n", strings.TrimRight(b.Text, "\n"))
 				} else {
 					fmt.Fprintln(w, strings.TrimRight(b.Text, "\n"))

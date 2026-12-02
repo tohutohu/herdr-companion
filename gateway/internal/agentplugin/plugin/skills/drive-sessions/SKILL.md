@@ -12,7 +12,7 @@ hc start --cwd DIR "instruction"       # → started claude:<id>. DIR may be a f
 hc until ID --timeout 9m               # wait for a question, approval, end of turn or failure
 hc read ID                             # read what is new
 hc send ID "next instruction"
-hc images ID --save DIR                # download the screenshots and images it made, then open the files
+hc files ID [NAME...] --save DIR       # download files its replies mentioned (screenshots, documents), then open them
 hc show ID                             # pending questions and ready-to-run answer commands
 hc answer ID 2                         # a number, label or free text; approvals take approve | deny
 hc link ID [ID...]                     # [short id](hc://session/<id>): put it in the reply, the user taps it to open that session
@@ -28,7 +28,7 @@ A short ID prefix is enough. For starting and joining sessions in parallel and w
 - Each `hc read` moves the read position, so nothing is shown twice. `--all` for everything, `--peek` to leave the position.
 - Without `--cwd` the session starts in the current directory. Always pass it for another project; if unsure which, pick from `hc fav`. Adding or removing favorites (`hc fav add` / `rm`) changes the user's list: only when asked.
 - When the reply names another session (waiting for an answer, started, blocking you), write it as the link `hc link` prints, not a bare ID: the user reads the reply in the app.
-- Do not judge a screen from the report's words: ask for screenshots in `docs/screenshots/` with their paths in the final report, and look at them with `hc images ID`.
+- Do not judge a screen from the report's words: ask for screenshots in `docs/screenshots/` with the path of each in the final report, and look at them with `hc files ID --save DIR`.
 - Look at `hc show` before answering: the user may have answered in the app already.
 - Do not send to a session the user is working in unless asked. `hc archive` stops the agent; use it only for finished work.
 - A question that answers `not supported here`: stop with `hc interrupt ID`, then instruct again with `hc send`.
