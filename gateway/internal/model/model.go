@@ -148,7 +148,7 @@ type Block struct {
 	OriginalText string       `json:"originalText,omitempty"` // display translation; provider transcript stays unchanged
 	Type         BlockType    `json:"type"`
 	Text         string       `json:"text,omitempty"`
-	URL          string       `json:"url,omitempty"` // image: gateway-relative URL
+	URL          string       `json:"url,omitempty"` // gateway-relative URL: an image, or the picture a file reference names
 	Path         string       `json:"path,omitempty"`
 	Line         int          `json:"line,omitempty"`
 	Size         int64        `json:"size,omitempty"` // file: bytes

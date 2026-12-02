@@ -124,6 +124,8 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /v1/sessions/{id}/seen", s.markSeen)
 	api.HandleFunc("POST /v1/sessions/{id}/reload", s.reloadSession)
 	api.HandleFunc("GET /v1/sessions/{id}/messages/{mid}/images/{n}", s.getImage)
+	api.HandleFunc("GET /v1/sessions/{id}/images", s.listImages)
+	api.HandleFunc("GET /v1/sessions/{id}/images/content", s.imageContent)
 	api.HandleFunc("GET /v1/sessions/{id}/files", s.listFiles)
 	api.HandleFunc("GET /v1/sessions/{id}/files/content", s.fileContent)
 	api.HandleFunc("GET /v1/sessions/{id}/files/stat", s.fileStat)
@@ -273,6 +275,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, sessionID, op stri
 		status = http.StatusForbidden
 	case errors.Is(err, files.ErrTooLarge), errors.Is(err, uploads.ErrTooLarge):
 		status = http.StatusRequestEntityTooLarge
+	case errors.Is(err, files.ErrNotImage):
+		status = http.StatusUnsupportedMediaType
 	case errors.Is(err, files.ErrNoRoot):
 		status = http.StatusConflict
 	case errors.Is(err, errBadRequest), errors.Is(err, launcher.ErrInvalidName), errors.Is(err, launcher.ErrUnknownProvider),
@@ -415,6 +419,7 @@ func (s *Server) getMessages(w http.ResponseWriter, r *http.Request) {
 	if s.Translation == nil || (!s.Translation.Status().OutputEverEnabled && !s.Translation.Status().InputEverEnabled && (mode == nil || !*mode)) {
 		msgs = messagesFrom(msgs, r.URL.Query().Get("after"))
 	}
+	msgs = s.withImageURLs(r.Context(), sess, msgs)
 	if msgs == nil {
 		msgs = []model.Message{}
 	}

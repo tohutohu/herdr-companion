@@ -51,6 +51,8 @@ type fakeProvider struct {
 	pending    *model.Interaction
 	staleCache bool
 	forgotten  []string
+	// history replaces s1's messages when set.
+	history []model.Message
 }
 
 func (p *fakeProvider) Forget(nativeID string) {
@@ -81,6 +83,9 @@ func (p *fakeProvider) Recent(context.Context, time.Time) ([]providers.Summary, 
 func (p *fakeProvider) Messages(_ context.Context, id string, _ *providers.Live) ([]model.Message, error) {
 	if id != "s1" {
 		return nil, providers.ErrNotFound
+	}
+	if p.history != nil {
+		return p.history, nil
 	}
 	msgs := []model.Message{
 		{ID: "m1", Role: model.RoleUser, Blocks: []model.Block{model.TextBlock("hi")}},
