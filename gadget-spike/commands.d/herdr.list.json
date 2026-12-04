@@ -1,0 +1,16 @@
+{
+  "description": "List the coding-agent sessions on this Mac with their status.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "list"
+  ],
+  "required": {},
+  "optional": {
+    "status": {
+      "type": "string",
+      "description": "Only this status: running, waiting_input, waiting_approval, completed, idle, failed or offline."
+    }
+  },
+  "timeout_ms": 30000
+}

@@ -1,0 +1,16 @@
+{
+  "description": "Show one session: status, the pending question or approval with its options, and the agent's last report.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "show"
+  ],
+  "required": {
+    "session": {
+      "type": "string",
+      "description": "Session id or a unique prefix of it, as herdr.list returns it."
+    }
+  },
+  "optional": {},
+  "timeout_ms": 30000
+}

@@ -99,4 +99,4 @@ def test_制限ランチャーが認証情報で接続しトークンも更新�
     assert refreshed == [("synthetic-refresh", service.identity.node_id, "https://api.muse.ai", TOKEN)]
     assert len(sessions) == 1
     assert config.load_json(config.PAIRING_FILE)["refresh_token"] == "rotated-refresh"
-    assert list(service.describe().commands) == ["herdr.ping"]
+    assert "herdr.ping" in service.describe().commands

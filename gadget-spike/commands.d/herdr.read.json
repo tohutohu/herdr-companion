@@ -1,0 +1,16 @@
+{
+  "description": "Read what a session said since the last herdr.read (the first read returns the latest messages).",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "read"
+  ],
+  "required": {
+    "session": {
+      "type": "string",
+      "description": "Session id or a unique prefix of it, as herdr.list returns it."
+    }
+  },
+  "optional": {},
+  "timeout_ms": 30000
+}

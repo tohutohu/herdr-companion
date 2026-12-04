@@ -69,6 +69,16 @@ def write_ca_bundle(source: Path, target: Path) -> None:
     os.replace(temporary, target)
 
 
+def environment(root: Path = ROOT) -> dict[str, str]:
+    """ランチャーとウォッチャーが共有する環境変数。SDK はコマンドの子プロセスに環境変数を渡さない。"""
+    return {
+        "SSL_CERT_FILE": str(root / "run/ca.pem"),
+        config.STATE_DIR_ENV: str(root / "state"),
+        config.COMMANDS_DIR_ENV: str(root / "commands.d"),
+        config.SOCKET_ENV: str(root / "run/musegadget.sock"),
+    }
+
+
 def prepare(root: Path = ROOT) -> None:
     """SDK が使う場所とルートCAを ``root`` の中に固定する。起動のたびに CA を作り直し、OS の更新に追従する。"""
     run, state = root / "run", root / "state"
@@ -79,12 +89,7 @@ def prepare(root: Path = ROOT) -> None:
     # 呼び出し元の環境で別の場所・別のサーバーに向かないよう、継承せず上書きする。
     for name in ("SSL_CERT_DIR", "SSL_CERT_URI", config.CUSTOM_SERVER_HOSTS_ENV, config.GADGET_NODE_ID_ENV):
         os.environ.pop(name, None)
-    os.environ.update({
-        "SSL_CERT_FILE": str(run / "ca.pem"),
-        config.STATE_DIR_ENV: str(state),
-        config.COMMANDS_DIR_ENV: str(root / "commands.d"),
-        config.SOCKET_ENV: str(run / "musegadget.sock"),
-    })
+    os.environ.update(environment(root))
 
 
 def build_service() -> RestrictedService:

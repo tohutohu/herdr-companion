@@ -1,6 +1,6 @@
 # Muse Gadget SDK を macOS で動かす検証報告（2026-12-04）
 
-**次にすることは、末尾の「[ペアリングの手順](#ペアリングの手順ユーザーが実行)」。** Phase 1 の結果に続けて、Phase 2（制限ランチャーと muse-client の準備）を載せている。
+**ペアリングは完了し、ランチャーは zmx で常駐している。操作は「7. ランチャーの起動・停止・再起動」。** Phase 1 の結果に続けて、Phase 2（制限ランチャーと muse-client の準備）と Phase 3（セッション操作・通知・常駐）を載せている。
 
 ## Phase 1 の結論
 
@@ -399,6 +399,113 @@ Phase 2 の結論で「未実施」とした、ペアリングと Muse への接
 
 その後、ユーザーが Muse アプリから `herdr.ping` などを試し、「行けた」と報告した（ログは未採取）。
 
+---
+
+# Phase 3: セッション操作・通知・常駐（2026-12-05）
+
+## Phase 3 の結論
+
+| 項目 | 判定 |
+|---|---|
+| `herdr.list` / `show` / `read` / `answer` / `start` / `send` | ✅ 実装し、本物の Muse に登録済み |
+| 通知ウォッチャー | ✅ 実セッションの完了が、新しいサイドチャットに届いた |
+| ランチャーの常駐 | ✅ zmx 0.7.0 の配下へ移行済み。起動・停止・再起動は `bin/launcher` |
+| テスト | ✅ 41 件成功（うち Phase 3 は 28 件） |
+
+実地テストは仕様どおり 1 回で、`start` + `new_chat` + 完了の組み合わせ。`origin`、`done_only`、質問待ち・承認待ち・失敗の通知、
+`send` と `answer` は、偽の `hc` を使うテストでだけ確認した。
+
+## 7. ランチャーの起動・停止・再起動
+
+`gadget-spike/` で実行する。ユーザーのターミナルからでも、エージェントのセッションからでも同じ。
+
+```bash
+bin/launcher start      # 起動し、Muse への登録まで待つ
+bin/launcher stop
+bin/launcher restart    # commands.d や herdr_gadget.py を変えたとき
+bin/launcher status     # 稼働状況と、登録中のコマンド
+bin/launcher logs       # 直近50行（全体は logs/launcher.log）
+bin/launcher attach     # 画面を見る。抜けるのは Ctrl+\ 。Ctrl+C はランチャーを止める
+```
+
+- `herdr_commands.py` の変更は、次のコマンド実行から反映される。再起動は不要。
+- 異常終了したら 10 秒後に自動で起動し直す（`kill -9` で確認）。二重には起動しない。
+- **Mac を再起動すると止まる。** そのときは `bin/launcher start` を実行する。ログイン時の自動起動は入れていない。
+- zmx のソケットは `~/.local/state/herdr-gadget/zmx` に固定した。既定の `$TMPDIR` は macOS に掃除されるため。
+  素の `zmx list` には出ないので、`bin/launcher` を使う。
+- ユーザーのターミナルで動いていたランチャーは SIGTERM で正常終了させ、zmx へ移した。
+
+## 8. コマンド
+
+本体は `herdr_commands.py`、登録内容は `commands.d/herdr.*.json`。
+
+| コマンド | 必須 | 任意 | 補足 |
+|---|---|---|---|
+| `herdr.list` | — | `status` | 最後の発言は返さない |
+| `herdr.show` | `session` | — | 状態、待っている質問、最後の報告 |
+| `herdr.read` | `session` | — | 新規分だけ。Muse 専用のカーソルなので、ほかの `hc` の既読は動かない |
+| `herdr.answer` | `session`, `answer` | — | 質問が複数なら 1 行に 1 つ `q1=2` |
+| `herdr.start` | `cwd`, `prompt` | `provider`, `model`, `effort`, `mode`, `worktree`, `notify`, `notify_events`, `notify_chat_id` | |
+| `herdr.send` | `session`, `prompt` | `notify`, `notify_events`, `notify_chat_id` | |
+
+- `cwd` は、シンボリックリンクと `..` を解決したうえで `~/workspace` の**下**だけを許す。`~/workspace` 自体は不可。
+- `prompt` は 20,000 字、`answer` は 2,000 字まで。
+- `notify` の既定は `origin`。`notify_chat_id` がなければ、**指示を送る前に**エラーにする。
+- `new_chat` のときは、結果の `notify_chat_id` に新しいチャットの ID を返す。
+
+## 9. ウォッチャー
+
+`start` / `send` が裏で 1 つ起動する。ログは `logs/watcher.log`、登録簿は `run/watch/`。
+
+- **二重通知の防止**: 登録はセッションごとに 1 件で、最後の登録だけが有効。通知の直前に、ロックの中で登録を消した 1 つだけが送る。
+  同じセッションに続けて送ると、**最後の通知先にだけ** 1 回知らせる。古いウォッチャーは最長でも約 2 分で終わる。
+- **前のターンの完了を拾わない**: 送った直後は最大 30 秒、ターンの開始を待つ。終わったように見えたら 5 秒後にもう一度確かめる。
+- **ランチャーが止まっていたら** 最長 24 時間待って届ける。届いたか分からない失敗では、二重通知を避けて送り直さない。
+- **環境変数**: SDK はコマンドの子プロセスに環境変数を渡さない。そのため、ランチャーと共通の `herdr_gadget.environment()` から設定する。
+- ウォッチャーはランチャーとは別のプロセスセッションで動く。同じ方法で切り離したプロセスが、zmx セッションを消しても残ることを確認した。
+
+## 10. 検証
+
+```
+$ venv/bin/python -m pytest tests -v -p no:cacheprovider
+============================= 41 passed in 31.25s ==============================
+```
+
+Phase 2 と同じく偽の Muse から本物の暗号化セッション経由で呼び、実物の `commands.d` とスクリプトを別プロセスで動かす。
+代役は `hc` と、通知を受けるソケットだけ（`tests/test_herdr_commands.py`）。
+
+実地テスト（`probes/live_start.py`、抜粋）:
+
+```
+$ herdr.start {"cwd": "/tmp", …}
+{"ok": false, "error": "herdr.start exited with 1: cwd must be a folder under /Users/to-hutohu/workspace"}
+$ herdr.start {"cwd": "…/herdr-android-client", "prompt": "x"}
+{"ok": false, "error": "… notify \"origin\" needs notify_chat_id; … Nothing was sent"}
+$ herdr.start {"cwd": "…/herdr-android-client", "model": "haiku", "notify": "new_chat", "prompt": "接続テストです。…"}
+{"ok": true, "payload": {"session": "claude:d708c44f-…", "started": true, "notify_chat_id": "f89e4d14-…", "notify_events": "stopped"}}
+06:55:06 watching for stopped, chat f89e4d14-…
+06:55:19 notified chat f89e4d14-… of completed
+```
+
+- 送った通知文（82 文字）:
+  `[Herdr] 完了 / プロジェクト: herdr-android-client / セッション: d708c44f「接続テスト」 / 状態: completed`
+- ランチャーのログにも `forwarding a 82-character message to the Muse` とある。
+- 通知先のチャットは購読でき、存在しない ID は HTTP 404 になる。つまり新しいサイドチャットが作られている。
+- 通知の 12 秒後、Muse から `herdr.show` が呼ばれ、成功した。**本物の Muse から新コマンドを呼べることも確認できた。**
+- この `herdr.start` は、稼働中のランチャーとは別のプロセスから同じ `Service.run_command` を呼んだもの。通知は稼働中のランチャーを通った。
+- アプリの画面での見え方は確認していない。テスト用セッションはアーカイブした。
+
+## 11. 残るリスクと制限
+
+- **`herdr.start` / `send` / `answer` により、Muse はエージェント経由で間接的にシェルを使える。** `cwd` の制限は開始場所だけで、
+  エージェントが触れる範囲は制限しない。`mode` も絞っていないので、権限確認を省くモードも指定できる。
+- `send` と `answer` は、`~/workspace` の外のセッションやユーザーが操作中のセッションも対象にできる。`answer` では `approve_session` も通る。
+  ランチャーは Herdr のセッションではないので、`hc` の「自分自身への送信の拒否」は実質的に働かない。
+- `show` と `read` の内容（コードや作業内容を含みうる）は Muse（Meta のサービス）に渡る。
+- 質問待ち・承認待ちで知らせたウォッチャーは、そこで終わる。`herdr.answer` に通知の指定はないので、**回答した後の完了は知らせない。**
+  最後まで待つなら `notify_events: "done_only"` を使うか、`herdr.send` で続ける。
+- Mac を再起動すると、動いていたウォッチャーは失われる。監視は最長 7 日。
+
 ## 次の段階で確かめること
 
-スリープ復帰後の再接続。その後に `herdr.start` / `herdr.send` の設計。
+スリープ復帰後の再接続、ログイン時の自動起動、`herdr.answer` の後も知らせる仕組み、`mode` と対象セッションの制限。

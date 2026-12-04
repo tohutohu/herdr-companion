@@ -1,0 +1,33 @@
+{
+  "description": "Send a prompt to an existing session. If the agent is busy, the prompt waits for its current turn to end.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "send"
+  ],
+  "required": {
+    "session": {
+      "type": "string",
+      "description": "Session id or a unique prefix of it, as herdr.list returns it."
+    },
+    "prompt": {
+      "type": "string",
+      "description": "The text to send, at most 20000 characters."
+    }
+  },
+  "optional": {
+    "notify": {
+      "type": "string",
+      "description": "Where to report when the session stops: \"origin\" (default; needs notify_chat_id), \"new_chat\" (a new side chat) or \"none\"."
+    },
+    "notify_chat_id": {
+      "type": "string",
+      "description": "The id of the chat this request came from. Required for \"origin\": without it nothing is sent."
+    },
+    "notify_events": {
+      "type": "string",
+      "description": "\"stopped\" (default): report once at the next question, approval, completion or failure. \"done_only\": only completion or failure."
+    }
+  },
+  "timeout_ms": 200000
+}

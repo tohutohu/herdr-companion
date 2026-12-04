@@ -1,0 +1,20 @@
+{
+  "description": "Answer a session's pending question or approval. Look at it with herdr.show first.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "answer"
+  ],
+  "required": {
+    "session": {
+      "type": "string",
+      "description": "Session id or a unique prefix of it, as herdr.list returns it."
+    },
+    "answer": {
+      "type": "string",
+      "description": "Approvals: approve, approve_session or deny. Questions: an option number, its label, or free text if allowed. Several questions: one line each, like q1=2."
+    }
+  },
+  "optional": {},
+  "timeout_ms": 200000
+}

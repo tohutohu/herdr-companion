@@ -1,0 +1,53 @@
+{
+  "description": "Start a new coding-agent session with a prompt. Returns the session id at once; the work goes on in the background.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "start"
+  ],
+  "required": {
+    "cwd": {
+      "type": "string",
+      "description": "Absolute path of the project folder, under /Users/to-hutohu/workspace."
+    },
+    "prompt": {
+      "type": "string",
+      "description": "The task for the agent, at most 20000 characters."
+    }
+  },
+  "optional": {
+    "provider": {
+      "type": "string",
+      "description": "claude (default), codex or dsh."
+    },
+    "model": {
+      "type": "string",
+      "description": "Model id. Default: the provider's own."
+    },
+    "effort": {
+      "type": "string",
+      "description": "Reasoning effort id."
+    },
+    "mode": {
+      "type": "string",
+      "description": "Start mode id, such as plan."
+    },
+    "worktree": {
+      "type": "boolean",
+      "description": "true to work in a new git worktree of cwd."
+    },
+    "notify": {
+      "type": "string",
+      "description": "Where to report when the session stops: \"origin\" (default; needs notify_chat_id), \"new_chat\" (a new side chat) or \"none\"."
+    },
+    "notify_chat_id": {
+      "type": "string",
+      "description": "The id of the chat this request came from. Required for \"origin\": without it nothing is sent."
+    },
+    "notify_events": {
+      "type": "string",
+      "description": "\"stopped\" (default): report once at the next question, approval, completion or failure. \"done_only\": only completion or failure."
+    }
+  },
+  "timeout_ms": 200000
+}
