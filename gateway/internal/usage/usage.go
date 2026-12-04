@@ -200,14 +200,24 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) fetch(ctx context.Context) ([]model.UsageProvider, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	var claude []model.UsageProvider
-	claudeDone := make(chan struct{})
+	// Claude, CodexBar and OpenCode Go are independent reads, so they run
+	// side by side and a refresh takes as long as the slowest one.
+	var claude, openCodeGo []model.UsageProvider
+	var wg sync.WaitGroup
+	wg.Add(2)
 	go func() {
-		defer close(claudeDone)
+		defer wg.Done()
 		claude = s.readClaude(ctx)
 	}()
+	go func() {
+		defer wg.Done()
+		openCodeGo = s.readOpenCodeGo(ctx)
+	}()
 	providers, err := s.run(ctx, s.args, nil)
-	<-claudeDone
+	if err == nil {
+		providers = s.addReserve(ctx, providers)
+	}
+	wg.Wait()
 	if s.claude != nil {
 		// Claude no longer depends on CodexBar, so its failure is Codex's alone.
 		if err != nil {
@@ -221,8 +231,10 @@ func (s *Service) fetch(ctx context.Context) ([]model.UsageProvider, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	providers = s.addReserve(ctx, providers)
-	return s.addOpenCodeGo(ctx, providers), nil
+	if hasProvider(providers, OpenCodeGoProvider) {
+		return providers, nil
+	}
+	return append(providers, openCodeGo...), nil
 }
 
 // readClaude returns Claude's entry: none without a reader or when plan
@@ -276,15 +288,16 @@ func (s *Service) run(ctx context.Context, args, env []string) ([]model.UsagePro
 	return providers, nil
 }
 
-// addOpenCodeGo appends the OpenCode Go reading. Its failure is shown on that
-// provider alone so it never hides the Claude and Codex limits.
-func (s *Service) addOpenCodeGo(ctx context.Context, providers []model.UsageProvider) []model.UsageProvider {
-	if s.openCodeGoKey == nil || hasProvider(providers, OpenCodeGoProvider) {
-		return providers
+// readOpenCodeGo returns the OpenCode Go reading, or nothing without a key.
+// Its failure is shown on that provider alone so it never hides the Claude
+// and Codex limits.
+func (s *Service) readOpenCodeGo(ctx context.Context) []model.UsageProvider {
+	if s.openCodeGoKey == nil {
+		return nil
 	}
 	key := strings.TrimSpace(s.openCodeGoKey())
 	if key == "" {
-		return providers
+		return nil
 	}
 	got, err := s.run(ctx, openCodeGoArgs, []string{"OPENCODE_API_KEY=" + key})
 	if err != nil {
@@ -296,13 +309,14 @@ func (s *Service) addOpenCodeGo(ctx context.Context, providers []model.UsageProv
 			Error:       strings.ReplaceAll(err.Error(), key, "…"),
 		}}
 	}
+	var out []model.UsageProvider
 	for _, p := range got {
 		if p.Provider == OpenCodeGoProvider {
 			p.Error = strings.ReplaceAll(p.Error, key, "…")
-			providers = append(providers, p)
+			out = append(out, p)
 		}
 	}
-	return providers
+	return out
 }
 
 func (s *Service) addReserve(ctx context.Context, providers []model.UsageProvider) []model.UsageProvider {
