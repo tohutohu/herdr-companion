@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -90,6 +91,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
@@ -311,6 +313,7 @@ fun SessionDetailScreen(
         }
     }
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
     // While a row opens or closes, the rows above it move with it frame by
     // frame. Animated as placements they would trail behind and overlap it.
     var resizing by remember { mutableStateOf(false) }
@@ -468,6 +471,14 @@ fun SessionDetailScreen(
                                             },
                                         )
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text("Copy session ID") },
+                                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                        onClick = {
+                                            menu = false
+                                            scope.launch { clipboard.setClipEntry(plainTextClipEntry(s.id)) }
+                                        },
+                                    )
                                     SessionActionMenuItems(
                                         s = s.toSessionRef(),
                                         onResume = { onAction(SessionDetailAction.Resume) },
