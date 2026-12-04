@@ -30,7 +30,7 @@
     },
     "mode": {
       "type": "string",
-      "description": "Start mode id, such as plan."
+      "description": "Permission mode. claude: manual, plan, acceptEdits, auto, dontAsk (denies what is not pre-approved). codex: default, plan. dsh: read-only, workspace-write. Modes that skip all permission checks are refused."
     },
     "worktree": {
       "type": "boolean",

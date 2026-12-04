@@ -498,14 +498,89 @@ $ herdr.start {"cwd": "…/herdr-android-client", "model": "haiku", "notify": "n
 ## 11. 残るリスクと制限
 
 - **`herdr.start` / `send` / `answer` により、Muse はエージェント経由で間接的にシェルを使える。** `cwd` の制限は開始場所だけで、
-  エージェントが触れる範囲は制限しない。`mode` も絞っていないので、権限確認を省くモードも指定できる。
+  エージェントが触れる範囲は制限しない。`mode` は Phase 4 で制限した。
 - `send` と `answer` は、`~/workspace` の外のセッションやユーザーが操作中のセッションも対象にできる。`answer` では `approve_session` も通る。
   ランチャーは Herdr のセッションではないので、`hc` の「自分自身への送信の拒否」は実質的に働かない。
 - `show` と `read` の内容（コードや作業内容を含みうる）は Muse（Meta のサービス）に渡る。
-- 質問待ち・承認待ちで知らせたウォッチャーは、そこで終わる。`herdr.answer` に通知の指定はないので、**回答した後の完了は知らせない。**
-  最後まで待つなら `notify_events: "done_only"` を使うか、`herdr.send` で続ける。
+- 質問待ち・承認待ちで知らせたウォッチャーは、そこで終わる。`herdr.answer` の後の通知は Phase 4 で追加した。
 - Mac を再起動すると、動いていたウォッチャーは失われる。監視は最長 7 日。
+
+---
+
+# Phase 4: mode の制限と、回答後の通知（2026-12-05）
+
+## 12. `herdr.start` で指定できる mode
+
+方針（ユーザーの決定）: **権限確認を完全に省くバイパス系だけを禁止し、Auto・plan・通常のモードは許可する。**
+Gateway が受け付ける mode は、稼働中の Gateway の `GET /v1/models?provider=…` の `modes` で列挙した。
+Gateway 自身も、この一覧にない mode を拒否する（`gateway/internal/api/direct.go` の `validSetting`）。
+
+| provider | mode id | 分類 | 理由 |
+|---|---|---|---|
+| claude | `manual` | 許可 | 通常のモード。変更のたびに確認する（SDK の `default`） |
+| claude | `plan` | 許可 | 調査と計画だけ |
+| claude | `acceptEdits` | 許可 | 確認なしになるのはファイル編集。ほかの操作の確認は残る |
+| claude | `auto` | 許可 | 分類器が各操作を確かめる。ユーザーが明示的に許可 |
+| claude | `dontAsk` | 許可 | 名前と違い、バイパスではない。Agent SDK の定義は「確認を出さず、**事前に許可されていなければ拒否**する」 |
+| claude | `bypassPermissions` | **禁止** | Agent SDK の定義は「すべての権限確認を省く」 |
+| codex | `default` | 許可 | 通常のモード。ただし下の注意を参照 |
+| codex | `plan` | 許可 | 計画だけ |
+| dsh | `read-only` | 許可 | 読み取り専用 |
+| dsh | `workspace-write` | 許可 | 既定。作業フォルダ内に限って書き込む |
+| dsh | `danger-full-access` | **禁止** | Gateway の説明は「サンドボックスも承認の確認もなしで実行する」 |
+
+根拠: `gateway/internal/providers/{claude/claude.go,codex/codex.go,dsh/provider.go}` の一覧と、
+`@anthropic-ai/claude-agent-sdk` の `sdk.d.ts` の `PermissionMode`。
+
+- 実装は禁止リストではなく**許可リスト**（`herdr_commands.py` の `MODES`）。Gateway に新しい mode が増えても、足すまでは使えない。
+- プランの承認（`herdr.answer`）で切り替わる先は `auto`・`acceptEdits`・`default` だけで、バイパスにはならない。
+
+**注意: mode では防げないもの**
+- **Codex は、mode に関係なく権限確認なしで動く。** Gateway は承認方法とサンドボックスを利用者の `~/.codex/config.toml` に任せていて、
+  この Mac の設定は `approval_policy = "never"`、`sandbox_mode = "danger-full-access"`。つまり `herdr.start` の `provider: "codex"` は、
+  実質的にバイパスと同じになる。今回の決定は mode の制限なので、Codex 自体は止めていない。
+- `mode` を省くと、Claude は利用者の設定に従う（今は `auto`）。この設定をバイパスに変えれば、Muse から始めたセッションも同じになる。
+- `herdr.send` は、すでにバイパス系で動いているセッション（既存の dsh など）にも送れる。
+
+## 13. `herdr.answer` の後の通知
+
+| `herdr.answer` の指定 | 動作 |
+|---|---|
+| 通知の指定なし、前の登録あり | 前の通知先と `notify_events` を引き継いで監視を再開する |
+| 通知の指定なし、前の登録なし | 回答だけ行い、`"notify": "none"` を返す |
+| `notify_events` だけ | 通知先は引き継ぎ、種類だけ変える。前の登録がなければ、回答せずにエラー |
+| `notify_chat_id`、または `notify: "new_chat"` | 新しく登録する。前の登録があれば置き換える |
+| `notify: "none"` | 前の登録を取り消す |
+
+- 質問待ち・承認待ちを知らせた後も、登録簿（`run/watch/`）に通知先だけを残す。完了か失敗を知らせたら消す。
+- 回答の直後は、答えた質問がまだ「質問待ち」に見えることがある。答えた質問の ID を覚えておき、二度は知らせない。
+- 続けて別の質問が来たら、また知らせる。何度でも引き継ぐ。
+- 通知の指定が誤っていれば回答しない。回答に失敗したら前の登録を残すので、やり直せる。
+- **アプリから直接答えた場合は、監視を再開しない。** 再開するのは `herdr.answer` を通したときだけ。
+
+## 14. Phase 4 の検証
+
+テストは 51 件すべて成功した（`venv/bin/python -m pytest tests`）。
+
+実地テスト（`probes/live_answer.py`、抜粋）。使ったのは haiku のセッション 1 つで、通知先は新しいサイドチャット:
+
+```
+$ herdr.start {…, "provider": "claude", "mode": "bypassPermissions"}
+{"ok": false, "error": "… mode 'bypassPermissions' is not allowed from Muse for claude; use one of: manual, plan, acceptEdits, auto, dontAsk. Nothing was started"}
+$ herdr.start {…, "provider": "dsh", "mode": "danger-full-access"}
+{"ok": false, "error": "… mode 'danger-full-access' is not allowed from Muse for dsh; use one of: read-only, workspace-write. Nothing was started"}
+$ herdr.start {…, "mode": "auto", "notify": "new_chat", "prompt": "…「好きな色は?」を…質問してください。…"}
+07:05:40 notified chat c693823e-… of waiting_input      ← 質問待ちの通知
+$ herdr.answer {"session": "1c9430ac", "answer": "青"}     ← 通知の指定なし
+{"ok": true, "payload": {"answered": true, …, "notify_chat_id": "c693823e-…", "notify_events": "stopped"}}
+07:05:54 notified chat c693823e-… of completed          ← 同じチャットに完了の通知
+last_report: 選ばれた色: 青
+```
+
+ランチャーのログにも、同じ時刻に 2 通（90 文字と 84 文字）を Muse へ転送した記録がある。
+`herdr.start` と `herdr.answer` は、Phase 3 と同じく稼働中のランチャーとは別のプロセスから同じ処理を呼んだもの。
+1 回目の実地テストでは完了の通知に約 40 秒かかった。回答の後はターンの開始を待たないように直し、2 回目は約 14 秒だった。
 
 ## 次の段階で確かめること
 
-スリープ復帰後の再接続、ログイン時の自動起動、`herdr.answer` の後も知らせる仕組み、`mode` と対象セッションの制限。
+スリープ復帰後の再接続、ログイン時の自動起動、対象セッションの制限、Codex の扱い。

@@ -40,10 +40,20 @@ FINISHED = ("completed", "idle", "failed", "offline")
 # notify_events → (hc until --for, 通知する状態)
 EVENTS = {"stopped": ("stopped", tuple(LABELS)), "done_only": ("done,failed,offline", FINISHED)}
 
+# Muse が herdr.start で指定できる mode。権限確認を完全に省くものは入れない(分類の理由は REPORT.md の Phase 4)。
+# 許可するものを並べるので、Gateway に増えた mode は、ここに足すまで使えない。
+MODES = {
+    "claude": ("manual", "plan", "acceptEdits", "auto", "dontAsk"),  # 禁止: bypassPermissions
+    "codex": ("default", "plan"),
+    "dsh": ("read-only", "workspace-write"),                         # 禁止: danger-full-access
+}
+
 UNTIL_TIMEOUT_S = 120
 TURN_START_S = 30      # 送った指示のターンが始まるのを待つ上限
 CONFIRM_S = 5          # 終わったように見えてから、次のターンが始まらないことを確かめる間隔
 RETRY_S = 15
+STALE_POLL_S = 1
+STALE_LIMIT_S = 60     # 回答済みの質問が「質問待ち」に見え続けても、これを過ぎたら知らせる
 MISSING_LIMIT = 20     # セッションが見つからない状態がこの回数続いたら、失敗として知らせる
 WATCH_LIMIT_S = 7 * 24 * 3600
 DELIVERY_LIMIT_S = 24 * 3600
@@ -194,12 +204,39 @@ def cmd_read(params: dict) -> dict:
 
 
 def cmd_answer(params: dict) -> dict:
-    session = matched(params, "session", SESSION_RE)
+    ref = matched(params, "session", SESSION_RE)
     answer = text_param(params, "answer", MAX_ANSWER_CHARS)
+    explicit = explicit_target(params)
+    session = hc_json("show", "--", ref)["session"]["id"]  # 登録簿は完全なIDで引く
+    target = explicit or inherited_target(params, session)
     lines = [line.strip() for line in answer.splitlines() if line.strip()]
     # 質問が複数あるときは、1行に1つの「q1=2」を別々の引数で渡す。
     args = lines if len(lines) > 1 and all(re.match(r"[^\s=]+=", line) for line in lines) else [answer]
-    return {"session": session, "answered": True, "response": hc_json("answer", "--", session, *args).get("response")}
+    response = hc_json("answer", "--", session, *args).get("response") or {}
+    result = {"session": session, "answered": True, "response": response}
+    chat, events = target
+    if chat is None:
+        if explicit:
+            forget(session)  # notify "none" は、前の通知先も取り消す
+        return {**result, "notify": "none"}
+    return with_watcher(result, session, chat, events, answered=response.get("interactionId"))
+
+
+def explicit_target(params: dict) -> tuple[str | None, str] | None:
+    """answer で通知先が指定されていればそれ。なければ None(前の登録を引き継ぐ)。"""
+    return notify_target(params) if "notify" in params or "notify_chat_id" in params else None
+
+
+def inherited_target(params: dict, session: str) -> tuple[str | None, str]:
+    """このセッションの前の通知先。notify_events だけ変えることもできる。登録がなければ通知しない。"""
+    with registry():
+        record = read_record(session)
+    if record is None:
+        if "notify_events" in params:
+            raise CommandError("this session has no notification to continue; pass notify_chat_id, or set notify to "
+                               '"new_chat". Nothing was answered')
+        return None, "stopped"
+    return record["chat"], one_of(params, "notify_events", tuple(EVENTS), record["events"])
 
 
 # --- 開始系 -----------------------------------------------------------------
@@ -218,15 +255,22 @@ def notify_target(params: dict) -> tuple[str | None, str]:
     return (str(uuid.uuid4()) if notify == "new_chat" else None), events
 
 
-def with_watcher(result: dict, session: str, chat: str | None, events: str) -> dict:
+def with_watcher(result: dict, session: str, chat: str | None, events: str, answered: str | None = None) -> dict:
     if chat is None:
         return {**result, "notify": "none"}
     try:
-        start_watcher(session, chat, events)
+        start_watcher(session, chat, events, answered)
     except OSError as exc:
         # 指示はもう届いている。エラーにすると Muse が同じ指示を送り直してしまう。
         return {**result, "notify": "failed", "warning": f"no notification will come: {exc.strerror}"}
     return {**result, "notify_chat_id": chat, "notify_events": events}
+
+
+def allowed_mode(provider: str, mode: str) -> str:
+    if mode not in MODES[provider]:
+        raise CommandError(f"mode {clip(one_line(mode), 40)!r} is not allowed from Muse for {provider}; "
+                           f"use one of: {', '.join(MODES[provider])}. Nothing was started")
+    return mode
 
 
 def cmd_start(params: dict) -> dict:
@@ -234,9 +278,11 @@ def cmd_start(params: dict) -> dict:
     prompt = text_param(params, "prompt", MAX_PROMPT_CHARS)
     chat, events = notify_target(params)
     options = ["--cwd", cwd]
-    if "provider" in params:
-        options += ["--provider", one_of(params, "provider", ("claude", "codex", "dsh"), "claude")]
-    for name in ("model", "effort", "mode"):
+    provider = one_of(params, "provider", tuple(MODES), "claude")
+    options += ["--provider", provider]
+    if "mode" in params:
+        options += ["--mode", allowed_mode(provider, params["mode"])]
+    for name in ("model", "effort"):
         if name in params:
             options += [f"--{name}", matched(params, name, OPTION_RE)]
     if params.get("worktree"):
@@ -275,31 +321,50 @@ def registry():
         yield
 
 
-def load_record(session: str, token: str) -> dict | None:
-    """この token の登録。新しい登録に置き換わったか、通知済みなら None。"""
+def read_record(session: str) -> dict | None:
     try:
-        record = json.loads(record_path(session).read_text(encoding="utf-8"))
+        return json.loads(record_path(session).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return record if record.get("token") == token else None
 
 
-def claim(session: str, token: str) -> dict | None:
-    """通知する権利を1回だけ取る。登録を消すので、ほかのウォッチャーは通知できない。"""
+def write_record(session: str, record: dict) -> None:
+    path = record_path(session)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(record), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def load_record(session: str, token: str) -> dict | None:
+    """この token の登録。新しい登録に置き換わったか、通知済みなら None。"""
+    record = read_record(session)
+    return record if record and record.get("token") == token else None
+
+
+def claim(session: str, token: str, keep: bool = False) -> dict | None:
+    """通知する権利を1回だけ取る。token が消えるので、ほかのウォッチャーは通知できない。
+
+    keep なら通知先だけを残し、herdr.answer の後の監視に引き継げるようにする。
+    """
     with registry():
         record = load_record(session, token)
         if record is not None:
-            record_path(session).unlink()
+            if keep:
+                write_record(session, {"chat": record["chat"], "events": record["events"]})
+            else:
+                record_path(session).unlink()
         return record
 
 
-def start_watcher(session: str, chat: str, events: str) -> None:
+def forget(session: str) -> None:
+    with registry():
+        record_path(session).unlink(missing_ok=True)
+
+
+def start_watcher(session: str, chat: str, events: str, answered: str | None = None) -> None:
     token = uuid.uuid4().hex
     with registry():
-        path = record_path(session)
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps({"token": token, "chat": chat, "events": events}), encoding="utf-8")
-        os.replace(temporary, path)
+        write_record(session, {"token": token, "chat": chat, "events": events, "answered": answered})
     try:
         LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
         with open(LOG_FILE, "a") as output:
@@ -308,7 +373,7 @@ def start_watcher(session: str, chat: str, events: str) -> None:
                              stdin=subprocess.DEVNULL, stdout=output, stderr=output, cwd=ROOT,
                              env={**os.environ, **herdr_gadget.environment(ROOT)}, start_new_session=True)
     except OSError:
-        claim(session, token)
+        claim(session, token, keep=True)
         raise
 
 
@@ -328,11 +393,13 @@ def until(session: str, states: str, timeout_s: int) -> dict | None:
         raise CommandError("hc until returned unexpected output") from None
 
 
-def wait_for_stop(session: str, token: str, events: str) -> dict | None:
+def wait_for_stop(session: str, token: str, events: str, answered: str | None = None) -> dict | None:
     """通知すべき状態になったセッション(short つき)。登録が無効になったら None。"""
     states, wanted = EVENTS[events]
-    deadline = time.time() + WATCH_LIMIT_S
-    missing, turn_seen = 0, False
+    started = time.time()
+    deadline = started + WATCH_LIMIT_S
+    # 回答はターンの途中なので、始まりを待たない。古い質問待ちは answered で見分ける。
+    missing, turn_seen = 0, answered is not None
     while load_record(session, token) is not None:
         if time.time() > deadline:
             log.warning("%s: giving up after %d days", session, WATCH_LIMIT_S // 86400)
@@ -352,7 +419,13 @@ def wait_for_stop(session: str, token: str, events: str) -> dict | None:
             if row["session"]["status"] in FINISHED:
                 # 順番待ちの指示があれば、すぐ次のターンが始まる。
                 time.sleep(CONFIRM_S)
-            shown = hc_json("show", "--", session)["session"]
+            reply = hc_json("show", "--", session)
+            shown = reply["session"]
+            if (answered and shown["status"] not in FINISHED and time.time() - started < STALE_LIMIT_S
+                    and all(ia.get("id") == answered for ia in reply.get("pending") or [])):
+                # 回答した質問がまだ残って見えているだけ。同じ質問をもう一度知らせない。
+                time.sleep(STALE_POLL_S)
+                continue
             if shown["status"] in wanted:
                 return {**shown, "short": row["short"]}
         except CommandError as exc:
@@ -408,8 +481,8 @@ def watch(session: str, token: str) -> int:
     if record is None:
         return 0
     log.info("%s: watching for %s, chat %s", session, record["events"], record["chat"])
-    state = wait_for_stop(session, token, record["events"])
-    if state is None or claim(session, token) is None:
+    state = wait_for_stop(session, token, record["events"], record.get("answered"))
+    if state is None or claim(session, token, keep=state["status"] not in FINISHED) is None:
         return 0
     if deliver(notification(session, state), record["chat"]):
         log.info("%s: notified chat %s of %s", session, record["chat"], state["status"])

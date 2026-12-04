@@ -1,5 +1,5 @@
 {
-  "description": "Answer a session's pending question or approval. Look at it with herdr.show first.",
+  "description": "Answer a session's pending question or approval. Look at it with herdr.show first. Afterwards the session is watched again and reported to the same chat as before, unless notify says otherwise.",
   "exec": [
     "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
     "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
@@ -15,6 +15,19 @@
       "description": "Approvals: approve, approve_session or deny. Questions: an option number, its label, or free text if allowed. Several questions: one line each, like q1=2."
     }
   },
-  "optional": {},
+  "optional": {
+    "notify": {
+      "type": "string",
+      "description": "Leave out to keep reporting where herdr.start or herdr.send set it. \"origin\" (needs notify_chat_id), \"new_chat\" or \"none\" replaces that, or sets it for a session that has none."
+    },
+    "notify_chat_id": {
+      "type": "string",
+      "description": "The id of the chat to report to, for notify \"origin\"."
+    },
+    "notify_events": {
+      "type": "string",
+      "description": "\"stopped\" (next question, approval, completion or failure) or \"done_only\" (only completion or failure). Left out: as before."
+    }
+  },
   "timeout_ms": 200000
 }

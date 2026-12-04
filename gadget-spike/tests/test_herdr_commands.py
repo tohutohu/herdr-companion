@@ -58,7 +58,7 @@ class Mac:
         self.root.mkdir()
         shutil.copy(ROOT / "herdr_gadget.py", self.root)
         source = (ROOT / "herdr_commands.py").read_text()
-        for name, value in (("CONFIRM_S", "0.05"), ("RETRY_S", "0.1"), ("MISSING_LIMIT", "3")):
+        for name, value in (("CONFIRM_S", "0.05"), ("RETRY_S", "0.1"), ("MISSING_LIMIT", "3"), ("STALE_POLL_S", "0.05")):
             lines = [line for line in source.splitlines() if line.startswith(f"{name} = ")]
             assert len(lines) == 1
             source = source.replace(lines[0], f"{name} = {value}")
@@ -178,7 +178,7 @@ def test_readは専用のカーソルで読み大きすぎる分は新しい側�
 
 
 def test_answerは回答をオプションとして解釈させずに渡す(mac):
-    mac.scenario(answer=[{"out": {"ok": True, "response": {"decision": "approve"}}}])
+    mac.scenario(answer=[{"out": {"ok": True, "response": {"decision": "approve"}}}], show=[shown("waiting_approval")])
     assert mac.invoke("herdr.answer", session=ID, answer="--url=http://evil")["ok"]
     assert mac.invoke("herdr.answer", session=ID, answer="q1=2\nq2=use sqlite")["ok"]
     assert [c["argv"] for c in mac.calls("answer")] == [
@@ -187,7 +187,7 @@ def test_answerは回答をオプションとして解釈させずに渡す(mac)
 
 
 def test_hcのエラーは1行でMuseに返る(mac):
-    mac.scenario(answer=[{"err": "nothing is waiting\nfor an answer", "exit": 1}])
+    mac.scenario(answer=[{"err": "nothing is waiting\nfor an answer", "exit": 1}], show=[shown("idle")])
     result = mac.invoke("herdr.answer", session=ID, answer="1")
     assert result["ok"] is False and "nothing is waiting for an answer" in result["error"]
 
@@ -208,8 +208,8 @@ def test_startは指示を標準入力で渡し環境変数を引き継がない
                         model="m-1", effort="low", mode="plan", worktree=True, notify="none")
     assert result["payload"] == {"session": ID, "started": True, "notify": "none"}
     [call] = mac.calls("start")
-    assert call["argv"] == ["start", "--json", "--cwd", str(mac.project), "--provider", "codex", "--model", "m-1",
-                            "--effort", "low", "--mode", "plan", "--worktree", "--", "-"]
+    assert call["argv"] == ["start", "--json", "--cwd", str(mac.project), "--provider", "codex", "--mode", "plan",
+                            "--model", "m-1", "--effort", "low", "--worktree", "--", "-"]
     assert call["stdin"] == "--help\n直して"
     assert not any(name.startswith(("HC_SESSION", "CLAUDE", "MUSEGADGET")) for name in call["env"])
     assert mac.watchers() == []
@@ -225,6 +225,30 @@ def test_startはworkspaceの外では始めない(mac):
                 str(mac.home / "workspace/missing"), str(mac.home / "workspace/file"), "/tmp\0x", ""):
         result = mac.invoke("herdr.start", cwd=cwd, prompt="x", notify="none")
         assert result["ok"] is False and "cwd" in result["error"], cwd
+    assert mac.calls() == []
+
+
+ALLOWED_MODES = [("claude", m) for m in ("manual", "plan", "acceptEdits", "auto", "dontAsk")] + [
+    ("codex", "default"), ("codex", "plan"), ("dsh", "read-only"), ("dsh", "workspace-write")]
+
+
+def test_権限確認が働くmodeは指定できる(mac):
+    mac.scenario()
+    for provider, mode in ALLOWED_MODES:
+        assert mac.invoke("herdr.start", cwd=str(mac.project), prompt="x", notify="none",
+                          provider=provider, mode=mode)["ok"], (provider, mode)
+    assert [(c["argv"][5], c["argv"][7]) for c in mac.calls("start")] == ALLOWED_MODES
+    assert mac.invoke("herdr.start", cwd=str(mac.project), prompt="x", notify="none", mode="auto")["ok"]
+
+
+def test_権限確認を省くmodeや未知のmodeでは始めない(mac):
+    mac.scenario()
+    for params in ({"mode": "bypassPermissions"}, {"provider": "claude", "mode": "bypassPermissions"},
+                   {"provider": "dsh", "mode": "danger-full-access"}, {"provider": "codex", "mode": "danger-full-access"},
+                   {"mode": "BypassPermissions"}, {"mode": " bypassPermissions"}, {"mode": "futureMode"}, {"mode": ""},
+                   {"model": "--mode=bypassPermissions"}, {"effort": "--mode=bypassPermissions"}):
+        result = mac.invoke("herdr.start", cwd=str(mac.project), prompt="x", notify="none", **params)
+        assert result["ok"] is False, params
     assert mac.calls() == []
 
 
@@ -260,7 +284,9 @@ def test_止まったら指定のチャットに決まった形式で1回だけ�
         f"[Herdr] {label} / プロジェクト: demo / セッション: aaaaaaaa「テストの修正」 / 状態: {status}"}]
     assert {c["cursor"] for c in mac.calls("until")} == {"rocky-watcher"}
     assert [c["argv"][3] for c in mac.calls("until")] == ["running,needs-you", "stopped", "stopped"]
-    assert list((mac.root / "run/watch").glob("*.json")) == []
+    # 終わったら登録を消す。質問・承認待ちなら、回答の後に引き継ぐ通知先だけを残す。
+    kept = [json.loads(path.read_text()) for path in (mac.root / "run/watch").glob("*.json")]
+    assert kept == ([{"chat": CHAT, "events": "stopped"}] if status.startswith("waiting") else [])
     assert "SECRET-TRANSCRIPT" not in (mac.root / "logs/watcher.log").read_text()
 
 
@@ -347,3 +373,109 @@ def test_題名の改行や長さで通知の形式が崩れない(mac):
     mac.settle()
     message = mac.messages[0]["message"]
     assert "\n" not in message and len(message) < 200 and message.endswith("」 / 状態: completed")
+
+
+# --- 回答の後の通知 ---
+
+ANSWERED = {"out": {"ok": True, "response": {"interactionId": "ia-1", "answers": {}}}}
+
+
+def asking(*ids, status="waiting_input"):
+    reply = shown(status)
+    reply["out"]["pending"] = [{"id": ia} for ia in ids]
+    return reply
+
+
+def labels(mac):
+    return [(m["session_id"], m["message"].split(" / ")[0]) for m in mac.messages]
+
+
+def ask_first(mac, **params):
+    """質問待ちを CHAT に知らせたところまで進める。"""
+    mac.listen()
+    mac.scenario(until=[reached("waiting_input")], show=[asking("ia-1")])
+    mac.invoke("herdr.send", session=ID, prompt="x", notify_chat_id=CHAT, **params)
+    mac.settle()
+    assert labels(mac) == [(CHAT, "[Herdr] 質問待ち")]
+
+
+@pytest.mark.parametrize("status,label", [("completed", "完了"), ("failed", "失敗")])
+def test_質問に答えた後の完了や失敗も元の通知先に届く(mac, status, label):
+    ask_first(mac)
+    mac.scenario(answer=[ANSWERED], until=[reached(status)], show=[asking("ia-1"), shown(status)])
+    payload = mac.invoke("herdr.answer", session="aaaaaaaa", answer="1")["payload"]
+    assert (payload["session"], payload["notify_chat_id"], payload["notify_events"]) == (ID, CHAT, "stopped")
+    mac.settle()
+    assert labels(mac) == [(CHAT, "[Herdr] 質問待ち"), (CHAT, f"[Herdr] {label}")]
+    assert mac.calls("until")[-1]["argv"][3] == "stopped"  # 回答の後は、ターンの開始を待たずに見る
+    assert len(mac.calls("until")) == 3
+    assert list((mac.root / "run/watch").glob("*.json")) == []
+
+
+def test_回答済みの質問は二度知らせず次の質問は知らせてさらに引き継ぐ(mac):
+    ask_first(mac)
+    mac.scenario(answer=[ANSWERED], until=[reached("waiting_input")],
+                 show=[asking("ia-1"), asking("ia-1"), asking(), asking("ia-2")])
+    mac.invoke("herdr.answer", session=ID, answer="1")
+    mac.settle()
+    assert labels(mac) == [(CHAT, "[Herdr] 質問待ち")] * 2
+    assert len(mac.calls("show")) == 5  # 1 (最初の通知) + 1 (回答前) + 古い質問2回 + 新しい質問
+    mac.scenario(answer=[ANSWERED], until=[reached("completed")], show=[shown("completed")])
+    mac.invoke("herdr.answer", session=ID, answer="1")
+    mac.settle()
+    assert labels(mac)[-1] == (CHAT, "[Herdr] 完了")
+
+
+def test_done_onlyの監視中に答えても通知は1回だけ(mac):
+    mac.listen()
+    mac.scenario(answer=[ANSWERED], until=[{**reached("completed"), "sleep": 1}],
+                 show=[asking("ia-1"), shown("completed")])
+    mac.invoke("herdr.send", session=ID, prompt="x", notify_chat_id=CHAT, notify_events="done_only")
+    payload = mac.invoke("herdr.answer", session=ID, answer="1")["payload"]
+    assert payload["notify_events"] == "done_only"
+    mac.settle()
+    assert labels(mac) == [(CHAT, "[Herdr] 完了")]
+
+
+def test_登録がなければ通知せず指定すれば新しく登録する(mac):
+    mac.listen()
+    mac.scenario(answer=[ANSWERED], until=[reached("completed")], show=[asking("ia-1"), shown("completed")])
+    assert mac.invoke("herdr.answer", session=ID, answer="1")["payload"]["notify"] == "none"
+    assert mac.watchers() == [] and mac.messages == []
+    payload = mac.invoke("herdr.answer", session=ID, answer="1", notify_chat_id="chat-new",
+                         notify_events="done_only")["payload"]
+    assert (payload["notify_chat_id"], payload["notify_events"]) == ("chat-new", "done_only")
+    mac.settle()
+    chat = mac.invoke("herdr.answer", session=ID, answer="1", notify="new_chat")["payload"]["notify_chat_id"]
+    mac.settle()
+    assert labels(mac) == [("chat-new", "[Herdr] 完了"), (chat, "[Herdr] 完了")]
+
+
+def test_通知先を指定すると前の登録より優先しnoneなら取り消す(mac):
+    ask_first(mac)
+    mac.scenario(answer=[ANSWERED], until=[reached("waiting_input")], show=[asking("ia-1"), asking("ia-2")])
+    mac.invoke("herdr.answer", session=ID, answer="1", notify="origin", notify_chat_id="chat-2")
+    mac.settle()
+    assert labels(mac)[-1] == ("chat-2", "[Herdr] 質問待ち")
+    assert mac.invoke("herdr.answer", session=ID, answer="1", notify="none")["payload"]["notify"] == "none"
+    assert mac.invoke("herdr.answer", session=ID, answer="1")["payload"]["notify"] == "none"
+    assert len(mac.messages) == 2 and mac.watchers() == []
+
+
+def test_answerの通知指定が誤っていれば回答しない(mac):
+    mac.scenario(answer=[ANSWERED], show=[asking("ia-1")])
+    for params in ({"notify": "origin"}, {"notify": "bogus"}, {"notify_events": "done_only"},
+                   {"notify": "new_chat", "notify_chat_id": CHAT}, {"notify_chat_id": "a b"}):
+        assert mac.invoke("herdr.answer", session=ID, answer="1", **params)["ok"] is False, params
+    assert mac.calls("answer") == []
+
+
+def test_回答に失敗したら前の通知先を残しやり直せる(mac):
+    ask_first(mac)
+    mac.scenario(answer=[{"err": "not an option", "exit": 2}, ANSWERED], until=[reached("completed")],
+                 show=[asking("ia-1"), asking("ia-1"), shown("completed")])
+    assert mac.invoke("herdr.answer", session=ID, answer="9")["ok"] is False
+    assert mac.watchers() == []
+    assert mac.invoke("herdr.answer", session=ID, answer="1")["payload"]["notify_chat_id"] == CHAT
+    mac.settle()
+    assert labels(mac)[-1] == (CHAT, "[Herdr] 完了")
