@@ -1,0 +1,6 @@
+{
+  "description": "Check that the Herdr host answers. Returns a JSON object.",
+  "exec": ["/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/bin/herdr-ping"],
+  "optional": {"echo": {"type": "string", "description": "Text to return unchanged."}},
+  "timeout_ms": 10000
+}

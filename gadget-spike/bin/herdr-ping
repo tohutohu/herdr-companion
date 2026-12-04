@@ -1,0 +1,6 @@
+#!/usr/bin/python3
+"""herdr.ping: 標準入力のJSONを受け取り、固定のJSONオブジェクトを返すだけの疎通確認。"""
+import json, os, platform, sys
+params = json.loads(sys.stdin.read() or "{}")
+print(json.dumps({"pong": True, "echo": params.get("echo"), "system": platform.system(),
+                  "path": os.environ.get("PATH")}))
