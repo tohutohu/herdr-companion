@@ -1,6 +1,8 @@
-# Muse Gadget SDK を macOS で動かす検証 — Phase 1 報告（2026-12-04）
+# Muse Gadget SDK を macOS で動かす検証報告（2026-12-04）
 
-## 結論
+**次にすることは、末尾の「[ペアリングの手順](#ペアリングの手順ユーザーが実行)」。** Phase 1 の結果に続けて、Phase 2（制限ランチャーと muse-client の準備）を載せている。
+
+## Phase 1 の結論
 
 **`musegadget run` は、SDK を改変せずに macOS で起動し、未ペアリングの待機状態まで進む。** ドロップインコマンドも読み込まれ、実行できる。
 ただし既定のままでは起動しない。次の 2 つを環境変数で回避する必要がある。
@@ -193,33 +195,189 @@ device.health: {"ok": true, "payload": {"version": "0.1.0", "hostname": "(伏せ
 `executor.py` の `specs()` は組み込みコマンドを常に残し、無効にする設定は見つからなかった。
 この起動方法では**自分のアカウントの権限**で動くため、Muse から SSH 鍵や Gateway の設定も読める。
 `herdr.*` だけにしたいなら、`Service` を継承して `describe()` と `run_command()` を絞る小さな起動スクリプトを、ペアリング前に用意する。
-AGENTS.md は両方を上書き可能と説明している（この方法は未検証）。
-
-## 残りの手順（ユーザーの操作が必要）
-
-1. **権限を決める**: 上の `system.run` 等を許すか、`herdr.*` だけに絞るか。
-2. **SDKトークンを取得する**: gadgets.muse.ai で発行する（`mgst_` で始まる）。**チャットやリポジトリには貼らない。**
-   トークンはペアリング時に端末と結び付くので、ペアリングより先に用意する。
-3. **ペアリング方法を選ぶ**（どちらも未検証）:
-   - **(a) Linux 機でペアリングして移す**: Bluetooth 付きの Linux 機が必要。
-     1. Linux 機で `muse-gadget-sdk/linux` に入り、`bash install.sh --from . --sdk-token <トークン>` を実行する。
-     2. スマホの Muse アプリで **Settings > Devices > Developer mode** をオンにする。
-     3. **Settings > Devices > Add Device（＋）** で、インストーラーが表示した `MuseGadgetXXXXXX` を選ぶ。受付は 10 分間。
-        コミュニティ端末の警告を確認して進み、Wi-Fi は表示されたものを選ぶ（パスワード不要）。
-     4. Linux 側のサービスを止めて無効にする。トークンは更新のたびに入れ替わるため、2 台で同時に使うと片方が失効するおそれがある。
-     5. `/var/lib/musegadget/` の `identity.json`・`pairing.json`・`sdk_token` を、3 つ揃えて Mac の `gadget-spike/state/` に置く
-        （ファイルは 600、今ある `identity.json` は上書き）。
-   - **(b) 非公式の `wong2/muse-client` の `pairMacOS`**: Linux 機は不要だが Xcode CLT が必要。
-     第三者のコードに認証情報を渡すことになるので、先にソースを確認する。
-4. **Mac で起動する**（`gadget-spike/` で）:
-   ```bash
-   export MUSEGADGET_STATE_DIR=$PWD/state MUSEGADGET_COMMANDS_DIR=$PWD/commands.d
-   export MUSEGADGET_SOCKET=$PWD/run/musegadget.sock SSL_CERT_FILE=$PWD/run/ca.pem
-   venv/bin/musegadget run
-   ```
-5. **Phase 2 で確かめる**: Muse への接続と登録、Muse からの `herdr.ping`、`send-user-msg` の配達、スリープ復帰後の再接続。
+AGENTS.md は両方を上書き可能と説明している。→ Phase 2 で作成し、検証した。
 
 ## 検証中に起きたこと
 
 最初のインストールは、Mac のディスクが満杯（`No space left on device`）で失敗した。この検証で作った `venv` とビルド用コピーだけを消してやり直した。
 その後の空きは約 2GB で、まだ少ない。
+
+---
+
+# Phase 2: 制限ランチャーと muse-client の準備
+
+## Phase 2 の結論
+
+| 項目 | 判定 |
+|---|---|
+| 制限ランチャー `herdr_gadget.py` | ✅ `herdr.ping` は実行され、`system.run` などの禁止コマンドは実行されずエラーになる |
+| muse-client の認証情報と公式 SDK の互換性 | ✅ `pairMacOS` が書いたファイルを、公式 SDK と制限ランチャーが変換なしで使えた |
+| macOS ペアリングヘルパーのビルド | ✅ Xcode と Command Line Tools は導入済み。ビルド・署名・起動に成功 |
+| 実際のペアリング、Muse への接続 | ⏸ 未実施。SDKトークンとスマホの操作が必要 |
+
+Bluetooth の電波を出すこと、スマホとの通信、本物の Muse API への認証は**一度も行っていない**。上の ✅ は、それらを代役にした結果。
+
+## 5. 制限ランチャー
+
+`herdr_gadget.py` は、公式の `examples/command_guard` と同じく `Service` を継承する。SDK は改変していない。
+
+- **実行の制限**: `run_command()` は、`commands.d` から読み込んだ `herdr.*` だけを通す。それ以外は `Executor` に渡さずエラーを返す。
+- **登録の制限**: `describe()` も絞り、Muse には `herdr.*` しか見えない。公式の例は実行だけを止め、登録はそのまま残す。
+- **`device.guide`**: SDK は `run_command()` を通さずに答えるので、ガイドを外してこの経路も塞いだ。
+- **環境変数**: `SSL_CERT_FILE`・`MUSEGADGET_SOCKET`・`MUSEGADGET_STATE_DIR`・`MUSEGADGET_COMMANDS_DIR` を、継承せず `gadget-spike/` 内に固定する。
+  CA バンドルは起動のたびに作り直すので、OS の更新にも追従する。
+- **その他**: 二重起動と root での起動を拒否する。公式 CLI に渡すのは `info` と `send-user-msg` だけ。
+
+### 検証: テスト
+
+SDK のテストに入っている偽の Muse（`FakeVm`）とランチャーを、SDK の本物の暗号化セッションでつなぎ、`link.invoke` を送った。
+
+```
+$ venv/bin/python -m pytest tests -v -p no:cacheprovider
+tests/test_herdr_gadget.py::test_許可したherdr_pingはMuseからの呼び出しで実行される PASSED
+tests/test_herdr_gadget.py::test_Museにはherdrのコマンドだけが登録される PASSED
+tests/test_herdr_gadget.py::test_禁止コマンドはエラーを返し実行されない PASSED
+tests/test_herdr_gadget.py::test_対照_制限しないServiceでは同じsystem_runが実行される PASSED
+tests/test_herdr_gadget.py::test_継承した環境変数では保存先やサーバーを変えられない PASSED
+tests/test_herdr_gadget.py::test_CAバンドルはSDKの検査を通り元のストアの部分集合になる PASSED
+tests/test_herdr_gadget.py::test_制限のない公式CLIのrunやpairには渡さない[argv0〜argv3] PASSED（4 件）
+tests/test_muse_client_compat.py::test_pairMacOSの認証情報を公式SDKがそのまま読める PASSED
+tests/test_muse_client_compat.py::test_公式SDKの保存形式との差は任意項目だけ PASSED
+tests/test_muse_client_compat.py::test_制限ランチャーが認証情報で接続しトークンも更新できる PASSED
+============================== 13 passed in 3.34s ==============================
+```
+
+禁止コマンドのテストは、`system.run`・`file.write`・`file.read`・`device.health`・`device.guide`・`herdr.` 以外のドロップイン・
+未登録の `herdr.unknown`・大文字や空白で似せた名前・空文字を送る。すべて `blocked:` エラーになり、`Executor` に一度も届かず、
+ファイルも作られないことを確かめている。対照テストでは、制限のない `Service` に同じ `system.run` を送るとファイルが作られる。
+
+### 検証: 実起動
+
+環境変数を空にして起動した。
+
+```
+$ env -i HOME="$HOME" PATH=/usr/bin:/bin venv/bin/python probes/run_for.py 8 venv/bin/python herdr_gadget.py run
+INFO musegadget.commands: commands from .../gadget-spike/commands.d: herdr.ping
+INFO herdr_gadget: musegadget 0.1.0 (restricted): serving herdr.ping
+INFO musegadget.service: accepting messages on .../gadget-spike/run/musegadget.sock
+INFO musegadget.service: not paired; run `musegadget pair` to set up
+(running after 8s -> SIGTERM) exit=0
+
+$ venv/bin/python herdr_gadget.py run                  # 稼働中にもう1つ起動
+Already running.
+exit=1
+$ venv/bin/python herdr_gadget.py send-user-msg hello  # 稼働中
+Not delivered: not connected to the Muse
+exit=1
+```
+
+ログの「run `musegadget pair`」は SDK の固定文言。この Mac では使わず、下の手順でペアリングする。
+
+### このランチャーで防げないこと
+
+- 制限するのは **Muse が呼べるコマンドの入口**だけ。許可したコマンドは、サンドボックスなしで自分のアカウントの権限で動く。
+- 今後 `herdr.start` / `herdr.send` を足すと、Muse はコーディングエージェントに指示できる。**エージェントがシェルを使えるなら、
+  間接的に任意の操作ができる。** 対象フォルダ・権限モード・承認方法は、各コマンドの側で絞る必要がある。
+- `musegadget run` を直接起動すると制限は効かない。ペアリング後は必ず `herdr_gadget.py run` を使う。
+
+## 6. muse-client
+
+```
+$ git clone --depth 1 https://github.com/wong2/muse-client
+1043c1687234593d1308245c62afcfe23be37b91 Mon Nov 2 19:18:31 2026 +0800 chore: release muse-client 0.4.0
+$ bun install --frozen-lockfile --ignore-scripts
+$ bun run typecheck && MUSE_GADGET_SDK=… MUSE_TEST_PYTHON=… bun run test
+ℹ tests 59   ℹ pass 59   ℹ fail 0   ℹ skipped 0
+```
+
+既定ではスキップされる、公式 Python SDK との相互運用テストも含めて成功した。これは通信の暗号化の検証で、認証情報ファイルは対象外。
+
+### 認証情報の互換性
+
+`tests/test_muse_client_compat.py` は本物の `pairMacOS` を最後まで動かす。差し替えたのは、Bluetooth ヘルパーと Muse API の応答だけ。
+スマホ役（`tests/fake_phone.py`）は公式 SDK の鍵導出を使い、合成の認証情報を渡す。できたファイルを公式 SDK のコードで読んだ。
+
+| ファイル | muse-client | 公式 SDK | 結果 |
+|---|---|---|---|
+| `identity.json` | `{"mac": …}` | `{"mac": …}` | 同じ。既にある `state/identity.json` も引き継ぐ |
+| `sdk_token` | 1 行、600 | 同じ形式を読む | 同じ |
+| `pairing.json` の `access_token`・`refresh_token`・`token_type`・`api_url_v2`・`noise_host`・`access_token_saved_at`・`sdk_token_hint` | あり | あり | 名前と型が同じ |
+| `pairing.json` の `username`・`api_url` | なし | あり | 影響なし。公式 SDK は接続に使わない |
+| `pairing.json` の `node_id` | なし | あり | 影響なし。無ければ公式 SDK は `homelink-` + MAC 末尾 6 桁とみなし、muse-client がペアリングで名乗る id と一致する |
+
+制限ランチャーがこのファイルで接続処理まで進み、トークンの更新後に保存し直せることも確認した（API とセッションは代役）。
+
+### コードを読んで気づいた点
+
+- `src/`・`examples/`・`native/` に書かれた接続先は `api.muse.ai` だけ。ほかに SDKトークンの取得ページの案内がある。
+- スマホが指定した API サーバーについて、muse-client は HTTPS かどうかしか確かめない。公式 SDK は許可リストで検査する。
+  ペアリング中のトークン確認だけがこの差の影響を受け、ランチャー起動後は公式 SDK の検査が効く。
+- このペアリング方式は、公式 SDK と同じく近くにいる攻撃者の割り込み（中間者攻撃）を防げない。**人混みを避け、自宅などで行う。**
+- SDKトークンは `state/sdk_token` に平文（権限 600）で保存される。トークン更新のときに必要なので残しておく。
+
+### ペアリングヘルパーのビルド
+
+```
+$ xcode-select -p
+/Applications/Xcode.app/Contents/Developer
+$ pkgutil --pkg-info com.apple.pkg.CLTools_Executables
+version: 26.6.0.0.1781586589
+$ swiftc --version
+Apple Swift version 6.3.3 (swiftlang-6.3.3.1.3 clang-2100.1.1.101)
+
+$ HOME=$PWD/run/home muse-client/node_modules/.bin/tsx probes/build_helper.mts
+Compiling the macOS Bluetooth helper (requires Xcode Command Line Tools)…
+…/Muse Pair.app/Contents/MacOS/MusePair: Mach-O 64-bit executable arm64
+Identifier=local.musets.pairing   Signature=adhoc   codesign-ok
+$ venv/bin/python probes/helper_ready.py "…/MusePair"
+{"event":"ready"}
+{"completed":false,"event":"stopped"}
+exit 0
+```
+
+`HOME` を変えたのは、`~/Library/Caches` に書かないため。本番のペアリングでは、初回に自動でもう一度ビルドされる。
+ヘルパーには開始の指示を送っていない。**Bluetooth の許可と、スマホからの発見は未検証。**
+
+## ペアリングの手順（ユーザーが実行）
+
+Mac の前で、**ターミナルアプリ（Terminal.app など）から**実行する。トークンを画面に出さずに入力するのと、Bluetooth の許可に答えるため。
+エージェントのセッションからは実行しない。
+
+1. **SDKトークンを取得する。** Mac のブラウザで <https://gadgets.muse.ai/settings/sdk-tokens> を開いて発行し、コピーする（`mgst_` で始まる）。
+   **チャット、コマンドの引数、リポジトリには貼らない。** 次の手順のプロンプトにだけ貼る。
+2. **Mac の Bluetooth をオンにし、ペアリングを始める。**
+   ```bash
+   cd ~/workspace/herdr-android-client/gadget-spike/muse-client
+   bun run cli pair --credentials "$HOME/workspace/herdr-android-client/gadget-spike/state"
+   ```
+   - `SDK token (hidden):` と出たら貼り付けて Enter。文字は表示されない。
+     この CLI はトークンを環境変数から読まないので、プロンプトを使う。
+   - Bluetooth の許可を求められたら許可する。
+   - `Advertising MuseGadgetXXXXXX; waiting for the phone.` と出れば準備完了。制限時間は 10 分。
+3. **スマホの Muse アプリで操作する。**
+   1. **Settings > Devices > Developer mode** をオンにする。
+   2. **Settings > Devices > Add Device（右上の ＋）** で、Mac に表示されたものと同じ `MuseGadgetXXXXXX` を選ぶ。
+   3. コミュニティ端末の警告を確認して進む。
+   4. Wi-Fi の選択では **Use current connection** を選ぶ（パスワード不要）。
+4. **Mac に `Paired successfully.` と出たら完了。** 続けて `bun run cli chat` を勧められるが、実行しない。
+   ランチャーと同じ認証情報を同時に使うと、トークンの更新がぶつかる。
+5. **制限ランチャーで起動する。**
+   ```bash
+   cd ~/workspace/herdr-android-client/gadget-spike
+   venv/bin/python herdr_gadget.py info     # paired: yes を確認
+   venv/bin/python herdr_gadget.py run      # serving herdr.ping、続いて registered with the Muse が出れば接続成功
+   ```
+   Muse には Mac のホスト名が端末名として登録される。終了は Ctrl+C。
+6. **動作を確かめる。** Muse に「この Mac の herdr.ping を実行して」と頼む。次に「`uname` を実行して」と頼み、できないことを確かめる。
+   別のターミナルで `venv/bin/python herdr_gadget.py send-user-msg "テスト"` を実行し、Muse に届くかを見る。
+
+**うまくいかないとき**
+- `Phone disconnected` や時間切れ: 手順 2 からやり直す。トークンは保存済みなので、再入力は不要。
+- トークンを間違えた、または替えたい: `state/sdk_token` を消してから手順 2 へ。ペアリング済みなら、先に下の解除をする。
+- `Bluetooth permission denied`: **システム設定 > プライバシーとセキュリティ > Bluetooth** で、ターミナルアプリ（または Muse Pair）を許可する。
+
+**解除するとき**: ランチャーを止め、手順 2 のコマンドの `pair` を `unpair` に変えて実行する。Muse アプリの Settings > Devices からも端末を削除する。
+
+## 次の段階で確かめること
+
+実際の Muse への接続と登録、Muse からの `herdr.ping`、`send-user-msg` の配達、スリープ復帰後の再接続。その後に `herdr.start` / `herdr.send` の設計。

@@ -1,4 +1,5 @@
 muse-gadget-sdk/
+muse-client/
 venv*/
 state*/
 run/
