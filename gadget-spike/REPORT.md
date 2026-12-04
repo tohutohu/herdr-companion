@@ -397,6 +397,8 @@ Sent to your Muse.
 
 Phase 2 の結論で「未実施」とした、ペアリングと Muse への接続・登録は成功。`send-user-msg` も Muse に受け付けられた。
 
+その後、ユーザーが Muse アプリから `herdr.ping` などを試し、「行けた」と報告した（ログは未採取）。
+
 ## 次の段階で確かめること
 
-Muse からの `herdr.ping`、Muse から `system.run` が使えないこと、`send-user-msg` がアプリにどう表示されるか、スリープ復帰後の再接続。その後に `herdr.start` / `herdr.send` の設計。
+スリープ復帰後の再接続。その後に `herdr.start` / `herdr.send` の設計。
