@@ -375,13 +375,28 @@ Mac の前で、**ターミナルアプリ（Terminal.app など）から**実�
 - Android の Muse アプリに端末が出ない: muse-client は名前だけを発信し、公式 SDK が出すサービス UUID を省いている（iOS でだけ確認済みとある）。
   `patches/muse-client-android-advertising.patch` で、名前と UUID を 1.5 秒ごとに交互に発信するようにした。手元の `muse-client/` には適用済み。
   clone し直したら `git -C muse-client apply ../patches/muse-client-android-advertising.patch` を実行する。
-  **Pixel 7a で検出されるかは未検証。** 公式 SDK が出す製造者データは、macOS の API では発信できない。
+  この修正の後、ペアリングに成功した（2026-12-05）。公式 SDK が出す製造者データは、macOS の API では発信できないが、無くても通った。
 - `Phone disconnected` や時間切れ: 手順 2 からやり直す。トークンは保存済みなので、再入力は不要。
 - トークンを間違えた、または替えたい: `state/sdk_token` を消してから手順 2 へ。ペアリング済みなら、先に下の解除をする。
 - `Bluetooth permission denied`: **システム設定 > プライバシーとセキュリティ > Bluetooth** で、ターミナルアプリ（または Muse Pair）を許可する。
 
 **解除するとき**: ランチャーを止め、手順 2 のコマンドの `pair` を `unpair` に変えて実行する。Muse アプリの Settings > Devices からも端末を削除する。
 
+## 実際の接続結果（2026-12-05）
+
+ペアリング後、制限ランチャーを 25 秒だけ起動した。
+
+```
+INFO herdr_gadget: musegadget 0.1.0 (restricted): serving herdr.ping
+INFO musegadget.link_client: Noise session established
+INFO musegadget.link_client: registered with the Muse
+$ venv/bin/python herdr_gadget.py send-user-msg "…"
+Sent to your Muse.
+(running after 25s -> SIGTERM) exit=0
+```
+
+Phase 2 の結論で「未実施」とした、ペアリングと Muse への接続・登録は成功。`send-user-msg` も Muse に受け付けられた。
+
 ## 次の段階で確かめること
 
-実際の Muse への接続と登録、Muse からの `herdr.ping`、`send-user-msg` の配達、スリープ復帰後の再接続。その後に `herdr.start` / `herdr.send` の設計。
+Muse からの `herdr.ping`、Muse から `system.run` が使えないこと、`send-user-msg` がアプリにどう表示されるか、スリープ復帰後の再接続。その後に `herdr.start` / `herdr.send` の設計。
