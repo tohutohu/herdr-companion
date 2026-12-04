@@ -377,6 +377,44 @@ async function sideQuestion(p: Json) {
   }
 }
 
+// The plan limits behind Claude Code's /usage, read through a Claude Code
+// process of its own that is never given a prompt, so no model is called and
+// nothing is written. It is started for each read rather than asking a live
+// session: there may be none, and a process answers repeated requests from
+// its cache.
+async function usage(p: Json) {
+  const input = new InputQueue();
+  const q = query({
+    prompt: input,
+    options: {
+      cwd: String(p.cwd),
+      persistSession: false,
+      settingSources: [],
+      pathToClaudeCodeExecutable: String(p.claudePath),
+      env: (p.env ?? {}) as Record<string, string>,
+      stderr: (d: string) => log("claude stderr", { operation: "usage", text: d.slice(0, 500) }),
+    },
+  });
+  void (async () => {
+    try {
+      for await (const _ of q) void _;
+    } catch {
+      // The read below reports the failure.
+    }
+  })();
+  try {
+    const u = await withTimeout(
+      q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
+      30_000,
+      "Claude usage",
+    );
+    return { subscriptionType: u.subscription_type, available: u.rate_limits_available, rateLimits: u.rate_limits };
+  } finally {
+    input.end();
+    q.close();
+  }
+}
+
 function respond(p: Json) {
   const s = session(p.sessionId);
   const req = s.pending.get(String(p.requestId));
@@ -427,6 +465,8 @@ async function handle(method: string, p: Json): Promise<unknown> {
     case "cancelSideQuestion":
       sideQuestions.get(String(p.requestId))?.abort();
       return {};
+    case "usage":
+      return usage(p);
     case "stop": {
       const s = sessions.get(String(p.sessionId));
       if (s && !s.closed) {

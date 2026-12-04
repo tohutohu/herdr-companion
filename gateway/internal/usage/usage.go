@@ -2,8 +2,11 @@
 // is left.
 //
 // Neither agent exposes this on its own CLI, and reading their credentials
-// here would duplicate two OAuth flows, so the gateway shells out to CodexBar
-// (`brew install --cask codexbar`), which already speaks to both dashboards.
+// here would duplicate two OAuth flows. Claude's limits come from Claude Code
+// itself, through the Agent SDK sidecar (CodexBar's Claude probe drives the
+// `claude` TUI whenever it has no browser cookie, which takes half a minute).
+// For Codex the gateway shells out to CodexBar
+// (`brew install --cask codexbar`), which already speaks to its dashboard.
 // Codex's separate Luna Reserve window is read through the existing Codex
 // app-server connection when the account reports it. OpenCode Go is read
 // through CodexBar's API source with the key DSH already uses, only while that
@@ -47,6 +50,18 @@ var DefaultArgs = []string{"usage", "--provider", "both", "--format", "json"}
 // cookies, so it works with the key the Gateway stores for DSH.
 var openCodeGoArgs = []string{"usage", "--provider", "opencodego", "--source", "api", "--format", "json"}
 
+// codexOnlyArgs is used when Claude is read from Claude Code instead.
+var codexOnlyArgs = []string{"usage", "--provider", "codex", "--format", "json"}
+
+// ClaudeProvider is the id of the Claude subscription.
+const ClaudeProvider = "claude"
+
+// ClaudeReader reads the Claude plan limits without CodexBar. A nil provider
+// means plan limits do not apply to the account (an API key, for example).
+type ClaudeReader interface {
+	ReadClaudeUsage(context.Context) (*model.UsageProvider, error)
+}
+
 // OpenCodeGoProvider is CodexBar's id for the OpenCode Go subscription.
 const OpenCodeGoProvider = "opencodego"
 
@@ -63,6 +78,7 @@ type Service struct {
 	interval time.Duration
 	timeout  time.Duration
 	reserve  ReserveWindowReader
+	claude   ClaudeReader
 	// openCodeGoKey returns the current OpenCode Go API key, or "".
 	openCodeGoKey func() string
 
@@ -100,6 +116,15 @@ func New(command string, interval time.Duration, reserve ...ReserveWindowReader)
 func (s *Service) WithOpenCodeGoKey(key func() string) *Service {
 	if s != nil {
 		s.openCodeGoKey = key
+	}
+	return s
+}
+
+// WithClaude reads Claude's limits from reader and asks CodexBar for Codex only.
+func (s *Service) WithClaude(reader ClaudeReader) *Service {
+	if s != nil && reader != nil {
+		s.claude = reader
+		s.args = codexOnlyArgs
 	}
 	return s
 }
@@ -175,12 +200,48 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) fetch(ctx context.Context) ([]model.UsageProvider, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
+	var claude []model.UsageProvider
+	claudeDone := make(chan struct{})
+	go func() {
+		defer close(claudeDone)
+		claude = s.readClaude(ctx)
+	}()
 	providers, err := s.run(ctx, s.args, nil)
-	if err != nil {
+	<-claudeDone
+	if s.claude != nil {
+		// Claude no longer depends on CodexBar, so its failure is Codex's alone.
+		if err != nil {
+			providers = []model.UsageProvider{{
+				Provider: "codex", DisplayName: displayName("codex"), Windows: []model.UsageWindow{}, Error: err.Error(),
+			}}
+		}
+		providers = append(claude, slices.DeleteFunc(providers, func(p model.UsageProvider) bool {
+			return p.Provider == ClaudeProvider
+		})...)
+	} else if err != nil {
 		return nil, err
 	}
 	providers = s.addReserve(ctx, providers)
 	return s.addOpenCodeGo(ctx, providers), nil
+}
+
+// readClaude returns Claude's entry: none without a reader or when plan
+// limits do not apply, and an entry carrying the error when the read fails.
+func (s *Service) readClaude(ctx context.Context) []model.UsageProvider {
+	if s.claude == nil {
+		return nil
+	}
+	p, err := s.claude.ReadClaudeUsage(ctx)
+	if err != nil {
+		slog.Debug("Claude usage refresh failed", "operation", "usage.claude", "error", err)
+		return []model.UsageProvider{{
+			Provider: ClaudeProvider, DisplayName: displayName(ClaudeProvider), Windows: []model.UsageWindow{}, Error: err.Error(),
+		}}
+	}
+	if p == nil {
+		return nil
+	}
+	return []model.UsageProvider{*p}
 }
 
 // run executes CodexBar with args and env added to the Gateway's environment.

@@ -2,6 +2,7 @@ package usage
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -308,5 +309,84 @@ func TestOpenCodeGoの取得に失敗してもほかの使用量は表示しキ�
 	snap = svc.Refresh(context.Background())
 	if snap.Error != "" || len(snap.Providers) != 3 || snap.Providers[2].Error == "" || snap.Providers[2].DisplayName != "OpenCode Go" {
 		t.Fatalf("壊れた出力のrefresh = %+v", snap)
+	}
+}
+
+type fakeClaudeReader struct {
+	provider *model.UsageProvider
+	err      error
+}
+
+func (r fakeClaudeReader) ReadClaudeUsage(context.Context) (*model.UsageProvider, error) {
+	return r.provider, r.err
+}
+
+// argsCommand prints its arguments to a file and then stdout.
+func argsCommand(t *testing.T, stdout string, code int) (cmd, argsFile string) {
+	t.Helper()
+	dir := t.TempDir()
+	argsFile = filepath.Join(dir, "args")
+	cmd = filepath.Join(dir, "fake-codexbar")
+	script := "#!/bin/sh\necho \"$@\" > '" + argsFile + "'\ncat <<'OUT'\n" + stdout + "\nOUT\nexit " + strconv.Itoa(code) + "\n"
+	if err := os.WriteFile(cmd, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return cmd, argsFile
+}
+
+func TestClaudeの読み取りがあればCodexBarにはCodexだけを聞く(t *testing.T) {
+	cmd, argsFile := argsCommand(t, sample, 0)
+	reader := fakeClaudeReader{provider: &model.UsageProvider{
+		Provider: "claude", DisplayName: "Claude", Plan: "max",
+		Windows: []model.UsageWindow{{Key: "primary", Label: "5h", UsedPercent: 67}},
+	}}
+	snap := New(cmd, time.Hour).WithClaude(reader).Refresh(context.Background())
+	if snap.Error != "" || len(snap.Providers) != 2 {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	// CodexBar's own Claude entry is dropped in favour of the reader's.
+	if c := snap.Providers[0]; c.Provider != "claude" || c.Plan != "max" || len(c.Windows) != 1 || c.Windows[0].UsedPercent != 67 {
+		t.Errorf("claude = %+v", c)
+	}
+	if snap.Providers[1].Provider != "codex" {
+		t.Errorf("codex = %+v", snap.Providers[1])
+	}
+	args, _ := os.ReadFile(argsFile)
+	if got := strings.TrimSpace(string(args)); got != "usage --provider codex --format json" {
+		t.Errorf("args = %q", got)
+	}
+}
+
+func TestCodexBarが失敗してもClaudeの使用量は表示する(t *testing.T) {
+	cmd, _ := argsCommand(t, "broken", 1)
+	reader := fakeClaudeReader{provider: &model.UsageProvider{Provider: "claude", Windows: []model.UsageWindow{{Key: "primary"}}}}
+	snap := New(cmd, time.Hour).WithClaude(reader).Refresh(context.Background())
+	if snap.Error != "" || len(snap.Providers) != 2 {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	if c := snap.Providers[0]; c.Provider != "claude" || c.Error != "" {
+		t.Errorf("claude = %+v", c)
+	}
+	if c := snap.Providers[1]; c.Provider != "codex" || c.Error == "" {
+		t.Errorf("codex = %+v", c)
+	}
+}
+
+func TestClaudeの読み取りに失敗したら理由をClaudeに表示する(t *testing.T) {
+	cmd, _ := argsCommand(t, sample, 0)
+	snap := New(cmd, time.Hour).WithClaude(fakeClaudeReader{err: errors.New("not logged in")}).Refresh(context.Background())
+	if snap.Error != "" || len(snap.Providers) != 2 {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	if c := snap.Providers[0]; c.Provider != "claude" || c.Error != "not logged in" || len(c.Windows) != 0 {
+		t.Errorf("claude = %+v", c)
+	}
+}
+
+func Testプランの制限がないClaudeは一覧に出さない(t *testing.T) {
+	cmd, _ := argsCommand(t, sample, 0)
+	snap := New(cmd, time.Hour).WithClaude(fakeClaudeReader{}).Refresh(context.Background())
+	if len(snap.Providers) != 1 || snap.Providers[0].Provider != "codex" {
+		t.Fatalf("snapshot = %+v", snap)
 	}
 }

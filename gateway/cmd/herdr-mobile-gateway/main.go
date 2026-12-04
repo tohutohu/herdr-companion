@@ -227,6 +227,7 @@ func serve(args []string) error {
 	dirCheck := &directorycheck.Checker{APIKey: jevKey, Providers: []directorycheck.History{claudeProvider, codexProvider, dshProvider}}
 
 	limits := usage.New(cfg.UsageCommand, time.Duration(cfg.UsageRefreshMinutes)*time.Minute, codexProvider).
+		WithClaude(claudeProvider).
 		WithOpenCodeGoKey(func() string { return openCodeGoKey(store.Get()) })
 	go limits.Run(ctx)
 
@@ -392,7 +393,11 @@ func usageCmd() error {
 		return err
 	}
 	cfg := store.Get()
+	claudeProvider := claude.New(cfg.ClaudeConfigDir, nil)
+	claudeProvider.SetDirect(claude.DirectConfig{Sidecar: sidecarPath(cfg.ClaudeSidecar), Claude: claudePath(cfg.ClaudeBinary), AllowAPIKey: cfg.ClaudeAllowAPIKey})
+	defer claudeProvider.Close()
 	limits := usage.New(cfg.UsageCommand, time.Duration(cfg.UsageRefreshMinutes)*time.Minute).
+		WithClaude(claudeProvider).
 		WithOpenCodeGoKey(func() string { return openCodeGoKey(cfg) })
 	snap := limits.Refresh(context.Background())
 	if snap.Error != "" {

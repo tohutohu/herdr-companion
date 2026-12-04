@@ -139,14 +139,14 @@ workspaceRoots (default: ~/workspace, or the home directory if it does not exist
 
 ### Subscription usage limits
 
-The app can show Claude and Codex plan usage on the session list. Neither Claude Code nor Codex exposes these limits directly through the CLI, so the Gateway uses the CodexBar CLI, which reads both dashboards. If a Codex account reports a Luna Reserve (gpt-reserve) allowance, that separate window is shown under Limits too. When an OpenCode Go API key is saved for DeepSeek Harness, the same key is used to show OpenCode Go's 5-hour, weekly and monthly windows.
+The app can show Claude and Codex plan usage on the session list. Claude's limits are read from Claude Code itself (the data behind `/usage`) and need nothing extra. Codex does not expose its limits through the CLI, so the Gateway uses the CodexBar CLI for them. If a Codex account reports a Luna Reserve (gpt-reserve) allowance, that separate window is shown under Limits too. When an OpenCode Go API key is saved for DeepSeek Harness, the same key is used to show OpenCode Go's 5-hour, weekly and monthly windows.
 
 ```bash
 brew install --cask codexbar     # installs /opt/homebrew/bin/codexbar
 herdr-mobile-gateway usage       # verify that usage can be read
 ```
 
-The Gateway refreshes and caches usage every five minutes by default, and the app displays the cached result. The refresh button forces an immediate read. Set usageRefreshMinutes to change the interval or usageCommand: "off" to disable it. Without CodexBar, only this feature is disabled.
+The Gateway refreshes and caches usage every five minutes by default, and the app displays the cached result. The refresh button forces an immediate read. Set usageRefreshMinutes to change the interval or usageCommand: "off" to disable it. Without CodexBar, only the Codex and OpenCode Go limits are missing.
 
 ### Starting sessions from the app
 

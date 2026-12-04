@@ -607,10 +607,15 @@ Paths are cleaned, symlink-resolved and must stay inside an allowed root;
 Neither Claude Code nor Codex prints how much of the plan's rate limits is
 left: Claude Code only shows it in `/usage`, and Codex only inside the TUI.
 Reading either would mean re-implementing an OAuth flow and handling their
-credentials in the gateway, so `internal/usage` shells out to the CodexBar CLI
-(`brew install --cask codexbar`), which already talks to both dashboards, and
-normalises its JSON into windows (`5h`, `7d`, and Claude's per-model weekly
-bucket). When Codex reports the separate Luna Reserve allocation,
+credentials in the gateway. Claude's limits are read through the sidecar: its
+`usage` method starts a Claude Code process that is given no prompt and asks
+the Agent SDK for the data behind `/usage` (about two seconds; the method is
+marked experimental in the SDK). CodexBar is not used for Claude: without a
+claude.ai browser cookie its probe drives the `claude` TUI, which took half a
+minute and 300 MB on every refresh. For Codex, `internal/usage` shells out to
+the CodexBar CLI (`brew install --cask codexbar`), which already talks to its
+dashboard. Both are normalised into windows (`5h`, `7d`, and Claude's
+per-model weekly bucket). When Codex reports the separate Luna Reserve allocation,
 `internal/usage` reads `base_model_inference` from the existing Codex
 app-server connection and appends it as a `gpt-reserve` window.
 When `dshProviderKeys["opencode-go"]` is set, it also runs
