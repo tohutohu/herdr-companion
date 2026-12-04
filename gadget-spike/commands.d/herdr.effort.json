@@ -1,0 +1,19 @@
+{
+  "description": "Change a session's reasoning effort.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "effort"
+  ],
+  "required": {
+    "session": {
+      "type": "string",
+      "description": "Session id or a unique prefix of it, as herdr.list returns it."
+    },
+    "effort": {
+      "type": "string",
+      "description": "Effort id the model offers, such as low, medium, high, xhigh or max. A wrong one is refused with the valid ones."
+    }
+  },
+  "timeout_ms": 60000
+}

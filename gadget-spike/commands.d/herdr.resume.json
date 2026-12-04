@@ -1,0 +1,15 @@
+{
+  "description": "Restart an offline or archived session under its id. Then give it work with herdr.send.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "resume"
+  ],
+  "required": {
+    "session": {
+      "type": "string",
+      "description": "Session id or a unique prefix of it, as herdr.list returns it."
+    }
+  },
+  "timeout_ms": 200000
+}

@@ -1,0 +1,15 @@
+{
+  "description": "Find sessions, archived ones included, by title, project, folder, model or last message. Returns the newest 20.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "search"
+  ],
+  "required": {
+    "query": {
+      "type": "string",
+      "description": "Words that must all appear. Put a phrase in double quotes, like \"login bug\"."
+    }
+  },
+  "timeout_ms": 60000
+}

@@ -581,6 +581,52 @@ last_report: 選ばれた色: 青
 `herdr.start` と `herdr.answer` は、Phase 3 と同じく稼働中のランチャーとは別のプロセスから同じ処理を呼んだもの。
 1 回目の実地テストでは完了の通知に約 40 秒かかった。回答の後はターンの開始を待たないように直し、2 回目は約 14 秒だった。
 
+# Phase 5: 主要操作の追加
+
+## 15. 追加したコマンド
+
+| コマンド | 必須 | 返すもの |
+|---|---|---|
+| `herdr.usage` | なし | provider ごとの利用枠の使用率とリセット時刻(`hc usage --json` のまま) |
+| `herdr.search` | `query` | 一致したセッション(最大20件、アーカイブ済みも含む)と一致箇所の抜粋、残り件数 |
+| `herdr.export` | `session` | Mac 上の Markdown のパス、件数、バイト数、セッションの要約。本文は返さない |
+| `herdr.archive` | `session` | アーカイブしたID。worktree を残したなどの警告があれば `warning` |
+| `herdr.resume` | `session` | 再開したID |
+| `herdr.interrupt` | `session` | 中断したID |
+| `herdr.model` | `session`, `model` | 変更後のセッション |
+| `herdr.effort` | `session`, `effort` | 変更後のセッション |
+
+- `search` の `query` は空白区切りで、すべての語を含むものを探す。`"login bug"` のように引用符で囲むと1つの語句になる。
+- `export` の書き出し先は `~/.local/state/herdr-mobile/hc/exports/`。同じセッションを書き出すと上書きする。
+- `model` / `effort` の変更は次のリクエスト(Codex は次のターン)から効く。それまでは `pendingModel` / `pendingEffort` に入る。使えない値は、使える値の一覧つきで拒否される。
+- `archive` に確認はない。実行中でも止める。Gateway が作った worktree は、未コミットの変更がなければ消える。
+
+### 通知との関係
+
+- `archive` は先に監視を取り消す。取り消さないと、頼まれて止めたセッションを「失敗」と知らせてしまう。アーカイブに失敗したら監視を戻す。
+- `interrupt` は監視を取り消さない。中断もターンの終わりなので、監視中なら「完了」と届く(コードからの推定で、実機では未確認)。
+- `resume` は監視を始めない。続けて `herdr.send` を送ると始まる。
+
+### 制限
+
+- `resume` はセッションが持つ mode のまま再開する。Mac やスマホからバイパス系で始めたセッションは、バイパスのまま再開される。mode の制限(12節)が効くのは `herdr.start` だけ。
+
+## 16. Phase 5 の検証
+
+- 偽 Muse ハーネスを含むテスト: 65件成功。15コマンドの登録と必須引数、各コマンドの `hc` 引数、オプションの注入の拒否、アーカイブ時の監視の取り消しと復元を含む。
+- 実登録: `bin/launcher restart` の後、15コマンドで `registered with the Muse` になった(2026-12-05 07:13)。
+- 実地(`probes/live_manage.py`)。ランチャーと同じ `RestrictedService` を別プロセスで作り、実際の `hc` と Gateway に対して実行した。ロッキーからの呼び出しは含まない。
+
+| 対象 | 結果 |
+|---|---|
+| `usage` / `search` | 実データで取得。`Muse Gadget` の検索は2件 |
+| `export` | 作業中の実セッションと使い捨てセッションで、返したバイト数とファイルの大きさが一致 |
+| `interrupt` | 長文を書いている途中のターンが止まった |
+| `model` / `effort` | haiku / medium → sonnet / low → haiku / medium。どちらも次のターンで実際に使われた。存在しない値は拒否 |
+| `archive` → `resume` | アーカイブ済みになり、再開後は直前の返答を覚えていた。アーカイブの実行から一覧への反映の確認まで約35秒 |
+
+使い捨てのセッション3つはすべてアーカイブした。
+
 ## 次の段階で確かめること
 
 スリープ復帰後の再接続、ログイン時の自動起動、対象セッションの制限、Codex の扱い。

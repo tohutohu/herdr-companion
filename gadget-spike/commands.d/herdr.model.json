@@ -1,0 +1,19 @@
+{
+  "description": "Change a session's model. Its history is kept.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "model"
+  ],
+  "required": {
+    "session": {
+      "type": "string",
+      "description": "Session id or a unique prefix of it, as herdr.list returns it."
+    },
+    "model": {
+      "type": "string",
+      "description": "Model id, such as opus, sonnet or haiku for claude. A wrong id is refused with the valid ones."
+    }
+  },
+  "timeout_ms": 60000
+}

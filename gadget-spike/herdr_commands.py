@@ -1,7 +1,7 @@
 """herdr.* コマンドの本体と、セッションの停止を Muse に知らせるウォッチャー。
 
-    herdr_commands.py list|show|read|answer|start|send   標準入力のJSONを受け取り、JSONを返す(commands.d から呼ばれる)
-    herdr_commands.py watch SESSION TOKEN                start / send が裏で起動するウォッチャー
+    herdr_commands.py NAME                  herdr.NAME の本体。標準入力のJSONを受け取り、JSONを返す(commands.d から呼ばれる)
+    herdr_commands.py watch SESSION TOKEN   start / send / answer が裏で起動するウォッチャー
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ LOG_FILE = ROOT / "logs/watcher.log"
 
 MAX_PROMPT_CHARS = 20_000
 MAX_ANSWER_CHARS = 2_000
+MAX_QUERY_CHARS = 500
 # SDK は結果をJSON文字列にした大きさで切るので、それより小さく収める。
 MAX_RESULT_BYTES = 80 * 1024
 HC_TIMEOUT_S = 185  # hc の HTTP タイムアウト(3分)より少し長く
@@ -173,7 +174,8 @@ def fit(value: dict) -> dict:
 
 
 def summary(session: dict) -> dict:
-    keys = ("id", "short", "provider", "project", "title", "cwd", "status", "updatedAt", "model", "effort", "mode")
+    keys = ("id", "short", "provider", "project", "title", "cwd", "status", "archived", "updatedAt", "model", "effort",
+            "mode", "pendingModel", "pendingEffort", "settingsApply")
     return {key: session[key] for key in keys if key in session}
 
 
@@ -204,10 +206,10 @@ def cmd_read(params: dict) -> dict:
 
 
 def cmd_answer(params: dict) -> dict:
-    ref = matched(params, "session", SESSION_RE)
+    matched(params, "session", SESSION_RE)
     answer = text_param(params, "answer", MAX_ANSWER_CHARS)
     explicit = explicit_target(params)
-    session = hc_json("show", "--", ref)["session"]["id"]  # 登録簿は完全なIDで引く
+    session = full_id(params)
     target = explicit or inherited_target(params, session)
     lines = [line.strip() for line in answer.splitlines() if line.strip()]
     # 質問が複数あるときは、1行に1つの「q1=2」を別々の引数で渡す。
@@ -237,6 +239,84 @@ def inherited_target(params: dict, session: str) -> tuple[str | None, str]:
                                '"new_chat". Nothing was answered')
         return None, "stopped"
     return record["chat"], one_of(params, "notify_events", tuple(EVENTS), record["events"])
+
+
+def full_id(params: dict) -> str:
+    """前方一致で指定されたセッションの完全なID。登録簿はこれで引く。"""
+    return hc_json("show", "--", matched(params, "session", SESSION_RE))["session"]["id"]
+
+
+def cmd_usage(params: dict) -> dict:
+    return hc_json("usage")
+
+
+def cmd_search(params: dict) -> dict:
+    query = text_param(params, "query", MAX_QUERY_CHARS)
+    # 空白で区切った語をすべて含むもの。"..." の中は1つの語句として扱う。
+    words = [phrase or word for phrase, word in re.findall(r'"([^"]+)"|([^\s"]+)', query)]
+    if not any(word.strip() for word in words):
+        raise CommandError("query has no words")
+    found = hc_json("search", "--", *words)
+    rows = [{**summary(s), **({"match": s["match"]} if s.get("match") else {})} for s in found["sessions"]]
+    return {"count": len(rows), "more": found.get("more", 0), "indexing": found.get("indexing", False),
+            "sessions": rows}
+
+
+def cmd_export(params: dict) -> dict:
+    session = hc_json("show", "--", matched(params, "session", SESSION_RE))["session"]
+    written = hc_json("export", "--", session["id"])
+    return {"path": written["path"], "messages": written["messages"], "bytes": written["bytes"],
+            "session": summary(session)}
+
+
+# --- セッションの操作 -------------------------------------------------------
+
+def cmd_archive(params: dict) -> dict:
+    session = full_id(params)
+    # 監視を先に取り消す。残すと、頼まれて止めたことを「失敗」と知らせてしまう。
+    with registry():
+        record = read_record(session)
+        record_path(session).unlink(missing_ok=True)
+    try:
+        archived = hc_json("archive", "--", session).get("sessions") or [{}]
+    except CommandError:
+        if record and "token" in record:
+            start_watcher(session, record["chat"], record["events"], record.get("answered"))
+        elif record:
+            with registry():
+                write_record(session, record)
+        raise
+    result = {"session": session, "archived": True}
+    if archived[0].get("warning"):
+        result["warning"] = archived[0]["warning"]
+    return result
+
+
+def cmd_resume(params: dict) -> dict:
+    session = full_id(params)
+    resumed = hc_json("resume", "--", session)
+    if resumed.get("trustRequired"):
+        raise CommandError("not resumed: the agent was never trusted in this folder")
+    result = {"session": resumed.get("sessionId") or session, "resumed": True}
+    if resumed.get("warning"):
+        result["warning"] = resumed["warning"]
+    return result
+
+
+def cmd_interrupt(params: dict) -> dict:
+    session = full_id(params)
+    hc_json("interrupt", "--", session)
+    return {"session": session, "interrupted": True}
+
+
+def cmd_model(params: dict) -> dict:
+    ref = matched(params, "session", SESSION_RE)
+    return {"session": summary(hc_json("model", "--", ref, matched(params, "model", OPTION_RE)))}
+
+
+def cmd_effort(params: dict) -> dict:
+    ref = matched(params, "session", SESSION_RE)
+    return {"session": summary(hc_json("effort", "--", ref, matched(params, "effort", OPTION_RE)))}
 
 
 # --- 開始系 -----------------------------------------------------------------
@@ -491,7 +571,9 @@ def watch(session: str, token: str) -> int:
 
 
 COMMANDS = {"list": cmd_list, "show": cmd_show, "read": cmd_read, "answer": cmd_answer,
-            "start": cmd_start, "send": cmd_send}
+            "start": cmd_start, "send": cmd_send, "usage": cmd_usage, "search": cmd_search, "export": cmd_export,
+            "archive": cmd_archive, "resume": cmd_resume, "interrupt": cmd_interrupt, "model": cmd_model,
+            "effort": cmd_effort}
 
 
 def main(argv: list[str]) -> int:

@@ -1,0 +1,15 @@
+{
+  "description": "Write a session's whole transcript to a Markdown file on the Mac. Returns its path and size, not its contents.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "export"
+  ],
+  "required": {
+    "session": {
+      "type": "string",
+      "description": "Session id or a unique prefix of it, as herdr.list returns it."
+    }
+  },
+  "timeout_ms": 200000
+}

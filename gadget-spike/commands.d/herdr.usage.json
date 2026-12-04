@@ -1,0 +1,10 @@
+{
+  "description": "Show how much of each agent provider's subscription limits is used and when they reset.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "usage"
+  ],
+  "required": {},
+  "timeout_ms": 60000
+}

@@ -1,0 +1,15 @@
+{
+  "description": "Stop a session and archive it. This ends the agent, even in the middle of a turn. herdr.resume brings the session back.",
+  "exec": [
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
+    "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
+    "archive"
+  ],
+  "required": {
+    "session": {
+      "type": "string",
+      "description": "Session id or a unique prefix of it, as herdr.list returns it."
+    }
+  },
+  "timeout_ms": 200000
+}

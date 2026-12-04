@@ -140,7 +140,12 @@ def mac(monkeypatch):
 def test_仕様のコマンドがすべてMuseに登録される(mac):
     registered, _ = invoke_over_session(herdr_gadget.build_service(), [])
     commands = registered["commands_v2"]
-    assert set(commands) == {f"herdr.{n}" for n in ("ping", "list", "show", "read", "answer", "start", "send")}
+    required = {"ping": [], "list": [], "show": ["session"], "read": ["session"], "answer": ["session", "answer"],
+                "start": ["cwd", "prompt"], "send": ["session", "prompt"], "usage": [], "search": ["query"],
+                "export": ["session"], "archive": ["session"], "resume": ["session"], "interrupt": ["session"],
+                "model": ["session", "model"], "effort": ["session", "effort"]}
+    assert {name: sorted(c["required"]) for name, c in commands.items()} == {
+        f"herdr.{name}": sorted(params) for name, params in required.items()}
     assert set(commands["herdr.start"]["required"]) == {"cwd", "prompt"}
     assert set(commands["herdr.start"]["optional"]) == {
         "provider", "model", "effort", "mode", "worktree", "notify", "notify_events", "notify_chat_id"}
@@ -192,10 +197,12 @@ def test_hcのエラーは1行でMuseに返る(mac):
     assert result["ok"] is False and "nothing is waiting for an answer" in result["error"]
 
 
-@pytest.mark.parametrize("name", ["show", "read", "answer", "send"])
+@pytest.mark.parametrize("name", ["show", "read", "answer", "send", "export", "archive", "resume", "interrupt",
+                                  "model", "effort"])
 def test_セッション指定にオプションは渡せない(mac, name):
     mac.scenario()
-    result = mac.invoke(f"herdr.{name}", session="--all", prompt="x", answer="x", notify="none")
+    result = mac.invoke(f"herdr.{name}", session="--all", prompt="x", answer="x", notify="none", model="x",
+                        effort="x")
     assert "session is not valid" in result["error"]
     assert mac.calls() == []
 
@@ -479,3 +486,83 @@ def test_回答に失敗したら前の通知先を残しやり直せる(mac):
     assert mac.invoke("herdr.answer", session=ID, answer="1")["payload"]["notify_chat_id"] == CHAT
     mac.settle()
     assert labels(mac)[-1] == (CHAT, "[Herdr] 完了")
+
+
+# --- 利用状況・検索・書き出し・セッションの操作 ---
+
+def test_usageは各providerの利用状況を返す(mac):
+    usage = {"providers": [{"provider": "claude", "windows": [{"label": "7d", "usedPercent": 78}]}]}
+    mac.scenario(usage=[{"out": usage}])
+    assert mac.invoke("herdr.usage")["payload"] == usage
+    assert mac.calls()[0]["argv"] == ["usage", "--json"]
+
+
+def test_searchは語と語句に分けて探し最後の発言は含めない(mac):
+    hit = {**session("offline", archived=True), "short": "aaaaaaaa", "match": {"field": "title", "snippet": "修正"}}
+    mac.scenario(search=[{"out": {"sessions": [hit], "more": 3, "indexing": False}}])
+    result = mac.invoke("herdr.search", query='修正　--all "login bug" x')
+    assert mac.calls()[0]["argv"] == ["search", "--json", "--", "修正", "--all", "login bug", "x"]
+    assert (result["payload"]["count"], result["payload"]["more"]) == (1, 3)
+    assert result["payload"]["sessions"][0]["archived"] is True
+    assert "SECRET-TRANSCRIPT" not in json.dumps(result)
+    for query in (" ", '""', "あ" * 501):
+        assert mac.invoke("herdr.search", query=query)["ok"] is False
+    assert len(mac.calls()) == 1
+
+
+def test_exportはパスと要約だけを返す(mac):
+    mac.scenario(show=[shown("idle")], export=[{"out": {"path": "/x/a.md", "messages": 12, "bytes": 3456}}])
+    payload = mac.invoke("herdr.export", session="aaaaaaaa")["payload"]
+    assert (payload["path"], payload["messages"], payload["bytes"]) == ("/x/a.md", 12, 3456)
+    assert payload["session"]["title"] == "テストの修正" and "lastMessage" not in payload["session"]
+    assert mac.calls("export")[0]["argv"] == ["export", "--json", "--", ID]
+
+
+def test_操作系は指定したセッションだけに働く(mac):
+    mac.scenario(show=[shown("running")], archive=[{"out": {"sessions": [{**session("offline"), "warning": "worktree は残した"}]}}],
+                 resume=[{"out": {"sessionId": ID}}], interrupt=[{"out": {"ok": True}}],
+                 model=[{"out": session("running", model="haiku", pendingModel="sonnet")}],
+                 effort=[{"out": session("running", effort="high")}])
+    assert mac.invoke("herdr.archive", session="aaaaaaaa")["payload"] == {
+        "session": ID, "archived": True, "warning": "worktree は残した"}
+    assert mac.invoke("herdr.resume", session="aaaaaaaa")["payload"] == {"session": ID, "resumed": True}
+    assert mac.invoke("herdr.interrupt", session="aaaaaaaa")["payload"] == {"session": ID, "interrupted": True}
+    assert mac.invoke("herdr.model", session=ID, model="sonnet")["payload"]["session"]["pendingModel"] == "sonnet"
+    assert mac.invoke("herdr.effort", session=ID, effort="high")["payload"]["session"]["effort"] == "high"
+    assert [c["argv"] for c in mac.calls() if c["argv"][0] != "show"] == [
+        ["archive", "--json", "--", ID], ["resume", "--json", "--", ID], ["interrupt", "--json", "--", ID],
+        ["model", "--json", "--", ID, "sonnet"], ["effort", "--json", "--", ID, "high"]]
+
+
+def test_modelとeffortにオプションは渡せずhcの拒否はそのまま返る(mac):
+    mac.scenario(model=[{"err": "model x is not available; choose one of: opus, haiku", "exit": 1}])
+    assert "model is not valid" in mac.invoke("herdr.model", session=ID, model="--json")["error"]
+    assert "effort is not valid" in mac.invoke("herdr.effort", session=ID, effort="-x")["error"]
+    assert mac.calls() == []
+    assert "choose one of: opus, haiku" in mac.invoke("herdr.model", session=ID, model="x")["error"]
+
+
+def test_監視中のセッションをアーカイブしても失敗とは知らせない(mac):
+    mac.listen()
+    mac.scenario(until=[{**reached("offline", gone=True), "sleep": 1}], show=[shown("running")],
+                 archive=[{"out": {"sessions": [session("offline")]}}])
+    mac.invoke("herdr.send", session=ID, prompt="x", notify_chat_id=CHAT)
+    assert mac.invoke("herdr.archive", session=ID)["ok"]
+    mac.settle()
+    assert mac.messages == []
+
+
+def test_アーカイブに失敗したら監視を続ける(mac):
+    mac.listen()
+    mac.scenario(until=[{**reached("completed"), "sleep": 1}], show=[shown("running"), shown("completed")],
+                 archive=[{"err": "gateway error", "exit": 1}])
+    mac.invoke("herdr.send", session=ID, prompt="x", notify_chat_id=CHAT)
+    assert mac.invoke("herdr.archive", session=ID)["ok"] is False
+    mac.settle()
+    assert labels(mac) == [(CHAT, "[Herdr] 完了")]
+
+
+def test_信頼されていないフォルダのresumeは再開と報告しない(mac):
+    mac.scenario(show=[shown("offline")], resume=[{"out": {"trustRequired": True}}])
+    result = mac.invoke("herdr.resume", session=ID)
+    assert result["ok"] is False and "not resumed" in result["error"]
