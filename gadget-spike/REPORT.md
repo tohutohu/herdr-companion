@@ -372,6 +372,10 @@ Mac の前で、**ターミナルアプリ（Terminal.app など）から**実�
    別のターミナルで `venv/bin/python herdr_gadget.py send-user-msg "テスト"` を実行し、Muse に届くかを見る。
 
 **うまくいかないとき**
+- Android の Muse アプリに端末が出ない: muse-client は名前だけを発信し、公式 SDK が出すサービス UUID を省いている（iOS でだけ確認済みとある）。
+  `patches/muse-client-android-advertising.patch` で、名前と UUID を 1.5 秒ごとに交互に発信するようにした。手元の `muse-client/` には適用済み。
+  clone し直したら `git -C muse-client apply ../patches/muse-client-android-advertising.patch` を実行する。
+  **Pixel 7a で検出されるかは未検証。** 公式 SDK が出す製造者データは、macOS の API では発信できない。
 - `Phone disconnected` や時間切れ: 手順 2 からやり直す。トークンは保存済みなので、再入力は不要。
 - トークンを間違えた、または替えたい: `state/sdk_token` を消してから手順 2 へ。ペアリング済みなら、先に下の解除をする。
 - `Bluetooth permission denied`: **システム設定 > プライバシーとセキュリティ > Bluetooth** で、ターミナルアプリ（または Muse Pair）を許可する。

@@ -1,0 +1,55 @@
+diff --git a/native/macos/PairingHelper.swift b/native/macos/PairingHelper.swift
+index 3579542..a027744 100644
+--- a/native/macos/PairingHelper.swift
++++ b/native/macos/PairingHelper.swift
+@@ -17,6 +17,9 @@ final class PairingHelper: NSObject, NSApplicationDelegate, CBPeripheralManagerD
+     var completed = false
+     var completionScheduled = false
+     var statusItem: NSStatusItem!
++    var rotation: Timer?
++    var advertiseService = false
++    var announced = false
+ 
+     func emit(_ value: [String: Any]) {
+         guard let data = try? JSONSerialization.data(withJSONObject: value) else { return }
+@@ -94,13 +97,27 @@ final class PairingHelper: NSObject, NSApplicationDelegate, CBPeripheralManagerD
+     }
+     func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+         if let error { fail("GATT registration failed: \(error.localizedDescription)"); return }
+-        // Name-only advertising was verified with Muse iOS. The GATT service
+-        // remains published; adding its UUID to advertising can hide the name.
+-        peripheral.startAdvertising([CBAdvertisementDataLocalNameKey: name])
++        // The name and the 128-bit service UUID don't fit in one macOS
++        // advertisement, so take turns: iOS finds the name, and scanners that
++        // filter by service (possibly Muse Android) find the UUID.
++        advertiseService = false
++        advertise()
++        rotation?.invalidate()
++        rotation = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
++            guard let self, !self.stopping, self.central == nil, self.manager?.state == .poweredOn else { return }
++            self.advertiseService.toggle()
++            self.manager?.stopAdvertising()
++            self.advertise()
++        }
++    }
++    func advertise() {
++        manager?.startAdvertising(advertiseService
++            ? [CBAdvertisementDataServiceUUIDsKey: [serviceID]]
++            : [CBAdvertisementDataLocalNameKey: name])
+     }
+     func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
+         if let error { fail("Advertising failed: \(error.localizedDescription)"); return }
+-        emit(["event": "advertising", "name": name])
++        if !announced { announced = true; emit(["event": "advertising", "name": name]) }
+     }
+     func peripheralManager(_ peripheral: CBPeripheralManager, central peer: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
+         guard central == nil || central?.identifier == peer.identifier else { return }
+@@ -146,7 +163,7 @@ final class PairingHelper: NSObject, NSApplicationDelegate, CBPeripheralManagerD
+     func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) { flush() }
+     @objc func quit() {
+         guard !stopping else { return }
+-        stopping = true; manager?.stopAdvertising(); manager?.removeAllServices()
++        stopping = true; rotation?.invalidate(); manager?.stopAdvertising(); manager?.removeAllServices()
+         emit(["event": "stopped", "completed": completed])
+         NSApplication.shared.terminate(nil)
+     }
