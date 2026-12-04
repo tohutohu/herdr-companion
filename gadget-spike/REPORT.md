@@ -26,7 +26,7 @@ Muse との実際の接続、Muse からのコマンド呼び出し、`send-user
 ## 環境
 
 macOS 26.6.2 (25G83) / arm64、Python 3.13.15、cryptography 51.0.1、websockets 17.4、pytest 9.2.0。
-`uv` コマンドは未導入のため `venv` + `pip` を使った。sudo と `install.sh` の実行はなし。以下のコマンドは `gadget-spike/` で実行する。
+`uv` コマンドは未導入のため `venv` + `pip` を使った。sudo は使わず、`install.sh` も直接は実行していない（SDK のテスト `test_install_sh.py` が内部で呼ぶ分は除く）。以下のコマンドは `gadget-spike/` で実行する。
 全ログは `logs/`（Git 管理外）。ホスト名と node id は伏せた。
 
 ## 1. クローン
