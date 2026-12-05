@@ -16,7 +16,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -53,23 +52,25 @@ internal expect fun ClipEntry.readTextAndHtml(): Pair<String?, String?>
 @Composable
 internal fun ListPasteScope(content: @Composable () -> Unit) {
     val base = LocalClipboard.current
-    val clipboard = remember(base) { ListPasteClipboard(base) }
+    val clipboard = remember(base) { listPasteClipboard(base) }
     CompositionLocalProvider(LocalClipboard provides clipboard, content = content)
 }
 
-private class ListPasteClipboard(private val base: Clipboard) : Clipboard {
-    override suspend fun getClipEntry(): ClipEntry? {
-        val entry = base.getClipEntry() ?: return null
-        val list = runCatching {
-            val (text, html) = entry.readTextAndHtml()
-            listTextForPaste(html, text)
-        }.getOrNull() ?: return entry
-        return plainTextClipEntry(list)
-    }
+/**
+ * [base] with list pastes. Android's text menu only reads its clipboard
+ * manager from an AndroidClipboard and throws on any other Clipboard, so the
+ * wrapper has to be one there.
+ */
+internal expect fun listPasteClipboard(base: Clipboard): Clipboard
 
-    override suspend fun setClipEntry(clipEntry: ClipEntry?) = base.setClipEntry(clipEntry)
-
-    override val nativeClipboard: NativeClipboard get() = base.nativeClipboard
+/** [base]'s entry, as a list when its HTML holds one that the plain text lost. */
+internal suspend fun listPasteEntry(base: Clipboard): ClipEntry? {
+    val entry = base.getClipEntry() ?: return null
+    val list = runCatching {
+        val (text, html) = entry.readTextAndHtml()
+        listTextForPaste(html, text)
+    }.getOrNull() ?: return entry
+    return plainTextClipEntry(list)
 }
 
 private val INDENT = SpanStyle(letterSpacing = 0.45.em)
