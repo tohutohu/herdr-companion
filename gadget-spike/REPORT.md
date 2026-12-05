@@ -426,11 +426,13 @@ bin/launcher restart    # commands.d や herdr_gadget.py を変えたとき
 bin/launcher status     # 稼働状況と、登録中のコマンド
 bin/launcher logs       # 直近50行（全体は logs/launcher.log）
 bin/launcher attach     # 画面を見る。抜けるのは Ctrl+\ 。Ctrl+C はランチャーを止める
+bin/launcher autostart on|off   # ログイン時の自動起動。引数なしで現在の設定を表示
 ```
 
 - `herdr_commands.py` の変更は、次のコマンド実行から反映される。再起動は不要。
 - 異常終了したら 10 秒後に自動で起動し直す（`kill -9` で確認）。二重には起動しない。
-- **Mac を再起動すると止まる。** そのときは `bin/launcher start` を実行する。ログイン時の自動起動は入れていない。
+- **ログイン時に自動で起動する。** LaunchAgent `com.herdr-mobile.muse-gadget` が `bin/launcher start` を 1 回だけ実行し、その後の常駐と再起動は zmx の中のループが受け持つ。
+  出力は `logs/autostart.log`。`bin/launcher stop` で止めても、次のログインでまた起動する。
 - zmx のソケットは `~/.local/state/herdr-gadget/zmx` に固定した。既定の `$TMPDIR` は macOS に掃除されるため。
   素の `zmx list` には出ないので、`bin/launcher` を使う。
 - ユーザーのターミナルで動いていたランチャーは SIGTERM で正常終了させ、zmx へ移した。

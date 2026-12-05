@@ -1,6 +1,6 @@
 #!/bin/bash
 # 制限ランチャー(herdr_gadget.py run)を zmx セッションの中で常駐させる。
-#   bin/launcher start | stop | restart | status | logs | attach
+#   bin/launcher start | stop | restart | status | logs | attach | autostart on|off
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 NAME=herdr-gadget
@@ -42,6 +42,34 @@ stop() {
   echo "停止しました"
 }
 
+# ログイン時に start を1回だけ実行する LaunchAgent。常駐と再起動は zmx の中のループが受け持つ。
+LABEL=com.herdr-mobile.muse-gadget
+PLIST=$HOME/Library/LaunchAgents/$LABEL.plist
+autostart() {
+  case "${1:-}" in
+    on)
+      cat > "$PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>$ROOT/bin/launcher</string><string>start</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$ROOT/logs/autostart.log</string>
+  <key>StandardErrorPath</key><string>$ROOT/logs/autostart.log</string>
+</dict>
+</plist>
+PLIST
+      mkdir -p "$ROOT/logs"
+      launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null
+      launchctl bootstrap "gui/$(id -u)" "$PLIST" && echo "自動起動を有効にしました ($PLIST)" ;;
+    off)
+      launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null; rm -f "$PLIST"; echo "自動起動を無効にしました" ;;
+    *) [ -f "$PLIST" ] && echo "自動起動: 有効" || echo "自動起動: 無効" ;;
+  esac
+}
+
 status() {
   local p; p=$(pid)
   if [ -z "$p" ]; then echo "停止中"; return 1; fi
@@ -55,6 +83,7 @@ case "${1:-}" in
   restart) stop && start ;;
   status) status ;;
   logs) tail -n 50 "$LOG" ;;
+  autostart) autostart "${2:-}" ;;
   attach) exec "$ZMX" attach "$NAME" ;;  # 抜けるのは Ctrl+\ 。Ctrl+C はランチャーを止める
   _serve)
     # 異常終了したら10秒後に起動し直す。SIGTERM / Ctrl+C の正常終了(0)では終わる。
