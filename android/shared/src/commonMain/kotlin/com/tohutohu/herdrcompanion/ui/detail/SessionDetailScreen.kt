@@ -120,6 +120,10 @@ import com.tohutohu.herdrcompanion.ui.input.ListPasteScope
 import com.tohutohu.herdrcompanion.ui.input.applyListTyping
 import com.tohutohu.herdrcompanion.ui.input.listKeyEdit
 import com.tohutohu.herdrcompanion.ui.pausePlacementOnChange
+import com.tohutohu.herdrcompanion.data.api.NotifyLevel
+import com.tohutohu.herdrcompanion.ui.projects.SessionNotifyDialog
+import com.tohutohu.herdrcompanion.ui.projects.notifyLevelIcon
+import com.tohutohu.herdrcompanion.ui.projects.sessionNotifyMenuLabel
 import com.tohutohu.herdrcompanion.ui.sessions.SessionActionMenuItems
 import com.tohutohu.herdrcompanion.ui.sessions.toSessionRef
 import com.tohutohu.herdrcompanion.ui.statusStyle
@@ -169,6 +173,7 @@ fun SessionDetailScreen(
     val error = state.error
     val answering = state.answering
     var menu by remember { mutableStateOf(false) }
+    var notifyOpen by remember { mutableStateOf(false) }
     var showOriginal by rememberSaveable(state.sessionId) { mutableStateOf(false) }
     val hasTranslation = session?.originalTitle != null || messages.any { message ->
         message.blocks.any { block ->
@@ -354,6 +359,17 @@ fun SessionDetailScreen(
     val notesState = notes?.sessions?.collectAsState()?.value?.get(state.sessionId) ?: SessionNotesState()
     val addNote: (() -> Unit)? = notes?.let { n -> { n.setOpen(state.sessionId, true) } }
 
+    if (notifyOpen && session != null) {
+        SessionNotifyDialog(
+            session = session,
+            onSelect = { level ->
+                notifyOpen = false
+                if (level != session.notify) onAction(SessionDetailAction.SetNotify(level))
+            },
+            onDismiss = { notifyOpen = false },
+        )
+    }
+
     Scaffold(
         modifier = Modifier.onSizeChanged { screenHeight = with(density) { it.height.toDp() } },
         topBar = {
@@ -458,6 +474,14 @@ fun SessionDetailScreen(
                                         onClick = {
                                             menu = false
                                             onAction(SessionDetailAction.Reload)
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(sessionNotifyMenuLabel(s)) },
+                                        leadingIcon = { Icon(notifyLevelIcon(s.notifyLevel ?: NotifyLevel.ALL), contentDescription = null) },
+                                        onClick = {
+                                            menu = false
+                                            notifyOpen = true
                                         },
                                     )
                                     // The composer's + menu has it too; a stopped session has no composer.

@@ -240,6 +240,15 @@ class GatewayApi(
             ),
         )
 
+    /**
+     * Gives the session its own notification [level], which replaces its
+     * project's; null returns it to the project's.
+     */
+    suspend fun setSessionNotify(id: String, level: String?): SessionDto =
+        json.decodeFromString(
+            post(url("v1", "sessions", id, "notify"), json.encodeToString(SessionNotifyRequest(level.orEmpty())).toRequestBody(jsonType)),
+        )
+
     /** Stops the session's running turn; the session stays. */
     suspend fun interrupt(id: String) {
         post(url("v1", "sessions", id, "interrupt"), ByteArray(0).toRequestBody(jsonType))

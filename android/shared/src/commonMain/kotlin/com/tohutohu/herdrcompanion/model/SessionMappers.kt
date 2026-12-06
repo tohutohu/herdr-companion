@@ -35,6 +35,7 @@ fun SessionDto.toUiModel(): SessionUiModel = SessionUiModel(
     notes = notes.map { it.text },
     projectPath = projectPath,
     projectNotify = projectNotify,
+    notify = notify,
 )
 
 fun BackgroundTaskDto.toUiModel() = BackgroundTaskUiModel(

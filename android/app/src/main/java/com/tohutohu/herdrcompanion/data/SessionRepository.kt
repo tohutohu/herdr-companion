@@ -190,6 +190,9 @@ class SessionRepository(
 
     suspend fun setEffort(sessionId: String, effort: String) = cacheSession(api.setEffort(sessionId, effort))
 
+    /** Sets the session's own notification level; null returns it to its project's. */
+    suspend fun setNotify(sessionId: String, level: String?) = cacheSession(api.setSessionNotify(sessionId, level))
+
     suspend fun interrupt(sessionId: String) = api.interrupt(sessionId)
 
     /** What the agent offers for a running session's model, effort and mode. */
@@ -265,6 +268,7 @@ fun SessionDto.toEntity(now: Long, listed: Boolean) = SessionEntity(
     },
     projectPath = projectPath,
     projectNotify = projectNotify,
+    notify = notify,
 )
 
 internal val backgroundTasksSerializer = ListSerializer(BackgroundTaskDto.serializer())

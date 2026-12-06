@@ -60,6 +60,8 @@ data class SessionEntity(
     /** The project (favorite folder) the session belongs to, and its notification level when turned down. */
     val projectPath: String? = null,
     val projectNotify: String? = null,
+    /** The notification level set on the session itself; null when it follows its project. */
+    val notify: String? = null,
 )
 
 /** Messages keep their blocks as JSON; they are only rendered, never queried. */
@@ -159,7 +161,7 @@ class DropHerdrColumns : AutoMigrationSpec
 
 @Database(
     entities = [SessionEntity::class, MessageEntity::class],
-    version = 14,
+    version = 15,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -175,6 +177,7 @@ class DropHerdrColumns : AutoMigrationSpec
         AutoMigration(from = 11, to = 12),
         AutoMigration(from = 12, to = 13),
         AutoMigration(from = 13, to = 14),
+        AutoMigration(from = 14, to = 15),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

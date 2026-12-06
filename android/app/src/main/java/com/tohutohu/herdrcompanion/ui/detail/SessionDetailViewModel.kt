@@ -358,6 +358,19 @@ class SessionDetailViewModel(app: Application, val sessionId: String) : AndroidV
         refresh()
     }
 
+    /** Sets the session's own notification level; null follows its project again. */
+    fun setNotify(level: String?) {
+        viewModelScope.launch {
+            try {
+                repo.setNotify(sessionId, level)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _error.value = "通知の設定を変更できませんでした: ${e.message}"
+            }
+        }
+    }
+
     /**
      * Sends one model / effort / mode change at a time. The gateway's reason
      * for refusing one (such as an unknown model) is shown as it is.

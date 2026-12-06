@@ -375,8 +375,8 @@ class DesktopAppState(
                 }
                 val rows = repository.sessions()
                 if (wasLoaded) {
-                    // The session's project may turn its notifications down.
-                    rows.filter { projectWantsNotification(it.projectNotify, it.status) }.forEach { row ->
+                    // The session's project may turn its notifications down; its own level replaces that.
+                    rows.filter { projectWantsNotification(it.notify ?: it.projectNotify, it.status) }.forEach { row ->
                         notificationForStatusTransition(
                             sessionId = row.id,
                             project = row.title ?: row.project,
@@ -1035,6 +1035,22 @@ class DesktopAppState(
     /** Shows a session the gateway returned right away, without waiting for the next poll. */
     private fun applySession(id: String, session: com.tohutohu.herdrcompanion.data.api.SessionDto) {
         updateDetail(id) { it.copy(session = session.toUiModel()) }
+    }
+
+    /** Sets the session's own notification level; null follows its project again. */
+    fun setNotify(id: String, level: String?) {
+        scope.launch {
+            try {
+                applySession(id, repository.setNotify(id, level))
+                refreshSessions()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                val mapped = error.toDesktopGatewayError()
+                reportError(mapped.message)
+                logger.warning("session notification level change failed: ${mapped.kind}")
+            }
+        }
     }
 
     /** Stops the session's running turn; the session stays. */

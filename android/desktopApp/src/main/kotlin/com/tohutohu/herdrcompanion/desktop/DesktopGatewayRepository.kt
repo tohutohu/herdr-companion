@@ -37,6 +37,8 @@ class DesktopGatewayRepository(private val api: GatewayApi) {
 
     suspend fun setEffort(id: String, effort: String): SessionDto = api.setEffort(id, effort)
 
+    suspend fun setNotify(id: String, level: String?): SessionDto = api.setSessionNotify(id, level)
+
     suspend fun interrupt(id: String) = api.interrupt(id)
 
     suspend fun models(provider: String) = api.models(provider)

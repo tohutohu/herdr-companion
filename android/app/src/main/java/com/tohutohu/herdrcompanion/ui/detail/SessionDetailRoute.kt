@@ -163,6 +163,7 @@ fun SessionDetailRoute(
                     is SessionDetailAction.SetModel -> vm.setModel(action.model)
                     is SessionDetailAction.SetEffort -> vm.setEffort(action.effort)
                     is SessionDetailAction.SetMode -> vm.setMode(action.mode)
+                    is SessionDetailAction.SetNotify -> vm.setNotify(action.level)
                     SessionDetailAction.Interrupt -> vm.interrupt()
                     SessionDetailAction.Reload -> vm.reload()
                     SessionDetailAction.PullRefresh -> vm.pullRefresh()

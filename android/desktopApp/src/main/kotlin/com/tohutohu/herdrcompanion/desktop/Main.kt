@@ -1366,6 +1366,7 @@ private fun handleDetailAction(
         is SessionDetailAction.SetModel -> state.setModel(sessionId, action.model)
         is SessionDetailAction.SetEffort -> state.setEffort(sessionId, action.effort)
         is SessionDetailAction.SetMode -> state.setMode(sessionId, action.mode)
+        is SessionDetailAction.SetNotify -> state.setNotify(sessionId, action.level)
         SessionDetailAction.Interrupt -> state.interrupt(sessionId)
         SessionDetailAction.Reload -> state.reload(sessionId)
         // The desktop list does not offer the pull.

@@ -49,6 +49,8 @@ data class SessionDto(
     val projectPath: String? = null,
     /** The project's notification level when not "all": "attention" or "off". */
     val projectNotify: String? = null,
+    /** The level set on this session itself, which replaces the project's; null when it follows its project. */
+    val notify: String? = null,
     /** The notes left on the session, oldest first; empty from a gateway without notes. */
     val notes: List<NoteDto> = emptyList(),
 ) {
@@ -355,6 +357,10 @@ data class ResumeRequest(val trust: Boolean)
 /** Body of the session model, effort and mode changes. */
 @Serializable
 data class SessionSettingRequest(val model: String? = null, val effort: String? = null, val mode: String? = null)
+
+/** Body of a session's own notification level; "" returns it to its project's. */
+@Serializable
+data class SessionNotifyRequest(val notify: String)
 
 /** An earlier question and answer of a side conversation (btw). */
 @Serializable

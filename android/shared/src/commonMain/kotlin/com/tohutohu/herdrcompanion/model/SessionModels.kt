@@ -41,7 +41,12 @@ data class SessionUiModel(
     val projectPath: String? = null,
     /** The project's notification level when turned down: "attention" or "off". */
     val projectNotify: String? = null,
-)
+    /** The level set on this session itself, which replaces the project's; null when it follows its project. */
+    val notify: String? = null,
+) {
+    /** The notification level in effect: the session's own, else its project's; null is "all". */
+    val notifyLevel: String? get() = notify ?: projectNotify
+}
 
 data class BackgroundTaskUiModel(
     val id: String,

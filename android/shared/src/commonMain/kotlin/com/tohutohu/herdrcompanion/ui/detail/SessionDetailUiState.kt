@@ -95,6 +95,8 @@ sealed interface SessionDetailAction {
     data class SetModel(val model: String) : SessionDetailAction
     data class SetEffort(val effort: String) : SessionDetailAction
     data class SetMode(val mode: String) : SessionDetailAction
+    /** Sets the session's own notification level; null follows its project again. */
+    data class SetNotify(val level: String?) : SessionDetailAction
     /** Stops the running turn; the session stays. */
     data object Interrupt : SessionDetailAction
     data object Reload : SessionDetailAction

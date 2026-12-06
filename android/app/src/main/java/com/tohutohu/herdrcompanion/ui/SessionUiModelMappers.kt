@@ -46,6 +46,7 @@ fun SessionEntity.toUiModel() = SessionUiModel(
         .orEmpty(),
     projectPath = projectPath,
     projectNotify = projectNotify,
+    notify = notify,
 )
 
 /** Converts Android-owned launch tracking into the common list state. */
