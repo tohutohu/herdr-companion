@@ -572,18 +572,23 @@ func Testランタイムの変化で再評価し完了を一度だけ通知す�
 func Testプロジェクトの通知の段階で送る遷移を絞る(t *testing.T) {
 	for _, c := range []struct {
 		level string
+		own   string
 		want  string
 	}{
-		{"", "waiting_input,completed,failed"},
-		{"attention", "waiting_input,failed"},
-		{"off", ""},
+		{"", "", "waiting_input,completed,failed"},
+		{"attention", "", "waiting_input,failed"},
+		{"off", "", ""},
+		// セッション個別の段階がプロジェクトの段階に優先する
+		{"off", "all", "waiting_input,completed,failed"},
+		{"off", "attention", "waiting_input,failed"},
+		{"", "off", ""},
 	} {
 		fs := &fakeSessions{}
 		sender := &fakeSender{}
 		w, _ := newWatcher(t, fs, sender)
 		for _, st := range []model.Status{model.StatusIdle, model.StatusRunning, model.StatusWaitingInput, model.StatusRunning, model.StatusCompleted, model.StatusRunning, model.StatusFailed} {
 			s := sess(st)
-			s.ProjectNotify = c.level
+			s.ProjectNotify, s.Notify = c.level, c.own
 			fs.list = []model.Session{s}
 			w.Evaluate(context.Background())
 		}
@@ -592,7 +597,7 @@ func Testプロジェクトの通知の段階で送る遷移を絞る(t *testing
 			got = append(got, s.data["status"])
 		}
 		if strings.Join(got, ",") != c.want {
-			t.Errorf("%q: pushed %v, want %s", c.level, got, c.want)
+			t.Errorf("project %q, session %q: pushed %v, want %s", c.level, c.own, got, c.want)
 		}
 	}
 }

@@ -41,16 +41,20 @@ type Session struct {
 	ProjectPath string `json:"projectPath,omitempty"`
 	// ProjectNotify is the project's notification level when it is not
 	// "all": "attention" or "off".
-	ProjectNotify string    `json:"projectNotify,omitempty"`
-	Title         string    `json:"title,omitempty"`
-	Cwd           string    `json:"cwd,omitempty"`
-	Status        Status    `json:"status"`
-	UpdatedAt     time.Time `json:"updatedAt"`
-	LastMessage   string    `json:"lastMessage,omitempty"`
-	Model         string    `json:"model,omitempty"`  // last used model, provider naming
-	Effort        string    `json:"effort,omitempty"` // reasoning effort: low, medium, high, ...
-	Mode          string    `json:"mode,omitempty"`   // display label, e.g. "Plan", "Accept edits"
-	CanSend       bool      `json:"canSend"`
+	ProjectNotify string `json:"projectNotify,omitempty"`
+	// Notify is the level the user set on this session itself ("all",
+	// "attention" or "off"), which then replaces the project's; empty when
+	// the session follows its project.
+	Notify      string    `json:"notify,omitempty"`
+	Title       string    `json:"title,omitempty"`
+	Cwd         string    `json:"cwd,omitempty"`
+	Status      Status    `json:"status"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+	LastMessage string    `json:"lastMessage,omitempty"`
+	Model       string    `json:"model,omitempty"`  // last used model, provider naming
+	Effort      string    `json:"effort,omitempty"` // reasoning effort: low, medium, high, ...
+	Mode        string    `json:"mode,omitempty"`   // display label, e.g. "Plan", "Accept edits"
+	CanSend     bool      `json:"canSend"`
 	// PendingModel / PendingEffort are a requested change the agent has not
 	// used yet; SettingsApply says when it will ("next_request", "next_turn").
 	PendingModel  string `json:"pendingModel,omitempty"`

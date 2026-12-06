@@ -115,3 +115,48 @@ func Test通知の段階ごとに送るものを決める(t *testing.T) {
 		}
 	}
 }
+
+func Testセッション個別の通知の段階はプロジェクトの段階より優先される(t *testing.T) {
+	r, st := newResolver(t, "/w/bot")
+	off := "off"
+	if _, err := st.Update("/w/bot", nil, &off); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "session-notify.json")
+	levels, err := OpenSessionLevels(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Sessions = levels
+	if err := levels.Set("claude:loud", "all"); err != nil {
+		t.Fatal(err)
+	}
+	if err := levels.Set("claude:loud", "everything"); !errors.Is(err, ErrInvalidLevel) {
+		t.Fatalf("invalid level: %v", err)
+	}
+
+	loud, quiet := model.Session{ID: "claude:loud", Cwd: "/w/bot"}, model.Session{ID: "claude:quiet", Cwd: "/w/bot"}
+	r.Annotate(&loud)
+	r.Annotate(&quiet)
+	if loud.ProjectNotify != "off" || loud.Notify != "all" || Level(loud) != "all" {
+		t.Errorf("loud = %+v", loud)
+	}
+	if quiet.Notify != "" || Level(quiet) != "off" {
+		t.Errorf("quiet = %+v", quiet)
+	}
+	if !Wants(Level(loud), false) || Wants(Level(quiet), true) {
+		t.Error("the session's own level must decide")
+	}
+
+	// 再起動後も残り、空にするとプロジェクトの段階に戻る
+	reopened, err := OpenSessionLevels(path)
+	if err != nil || reopened.Get("claude:loud") != "all" {
+		t.Fatalf("reopened = %q, %v", reopened.Get("claude:loud"), err)
+	}
+	if err := reopened.Set("claude:loud", ""); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := OpenSessionLevels(path); again.Get("claude:loud") != "" {
+		t.Error("the level was not removed")
+	}
+}

@@ -60,3 +60,63 @@ func Testプロジェクトの通知を変えるとセッションに所属と�
 		t.Fatalf("capabilities = %s", body)
 	}
 }
+
+func Test通知を切ったプロジェクトのセッションに個別の段階を付けられる(t *testing.T) {
+	store, err := favorites.Open(filepath.Join(t.TempDir(), "favorites.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	levels, err := projects.OpenSessionLevels(filepath.Join(t.TempDir(), "session-notify.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, fp, _, tok := newTestServer(t, func(s *Server) {
+		s.Favorites = store
+		s.Projects = &projects.Resolver{Store: store, Sessions: levels}
+		s.Sessions.Annotate = s.Projects.Annotate
+	})
+	if _, err := store.Add(fp.root, nil); err != nil {
+		t.Fatal(err)
+	}
+	off := "off"
+	if _, err := store.Update(fp.root, nil, &off); err != nil {
+		t.Fatal(err)
+	}
+
+	var sess struct{ ProjectNotify, Notify string }
+	resp, body := do(t, ts, tok, "POST", "/v1/sessions/fake:s1/notify", []byte(`{"notify":"all"}`), "application/json")
+	json.Unmarshal(body, &sess)
+	if resp.StatusCode != http.StatusOK || sess.ProjectNotify != "off" || sess.Notify != "all" {
+		t.Fatalf("set %d %s", resp.StatusCode, body)
+	}
+	_, body = do(t, ts, tok, "GET", "/v1/sessions", nil, "")
+	if !strings.Contains(string(body), `"notify":"all"`) {
+		t.Fatalf("list = %s", body)
+	}
+
+	sess.Notify = ""
+	resp, body = do(t, ts, tok, "POST", "/v1/sessions/fake:s1/notify", []byte(`{"notify":""}`), "application/json")
+	json.Unmarshal(body, &sess)
+	if resp.StatusCode != http.StatusOK || sess.Notify != "" || strings.Contains(string(body), `"notify"`) {
+		t.Fatalf("clear %d %s", resp.StatusCode, body)
+	}
+
+	for _, c := range []struct {
+		path, body string
+		want       int
+	}{
+		{"/v1/sessions/fake:s1/notify", `{"notify":"loud"}`, http.StatusBadRequest},
+		{"/v1/sessions/fake:missing/notify", `{"notify":"all"}`, http.StatusNotFound},
+	} {
+		if resp, body := do(t, ts, tok, "POST", c.path, []byte(c.body), "application/json"); resp.StatusCode != c.want {
+			t.Errorf("%s %s: %d %s", c.path, c.body, resp.StatusCode, body)
+		}
+	}
+	if levels.Get("fake:missing") != "" {
+		t.Error("a level was kept for an unknown session")
+	}
+	_, body = do(t, ts, tok, "GET", "/v1/capabilities", nil, "")
+	if !strings.Contains(string(body), `"sessionNotify":true`) {
+		t.Fatalf("capabilities = %s", body)
+	}
+}

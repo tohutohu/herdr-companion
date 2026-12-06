@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/tohutohu/herdr-android-client/gateway/internal/favorites"
+	"github.com/tohutohu/herdr-android-client/gateway/internal/projects"
 )
 
 // favoriteRoutes serves the favorite working folders
@@ -57,6 +58,37 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, p)
 	}
+}
+
+// setSessionNotify gives one session its own notification level, which
+// replaces its project's; "" returns it to the project's.
+func (s *Server) setSessionNotify(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Notify string `json:"notify"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+		s.fail(w, r, id, "set_session_notify", badRequest("invalid json"))
+		return
+	}
+	// Only sessions the Gateway knows: a typo in an id would keep a level
+	// nothing ever uses.
+	if _, _, err := s.Sessions.Get(r.Context(), id); err != nil {
+		s.fail(w, r, id, "set_session_notify", err)
+		return
+	}
+	if err := s.Projects.Sessions.Set(id, req.Notify); err != nil {
+		if errors.Is(err, projects.ErrInvalidLevel) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.fail(w, r, id, "set_session_notify", err)
+		return
+	}
+	if s.Kick != nil {
+		s.Kick()
+	}
+	s.writeSession(w, r, id)
 }
 
 type favoritesRequest struct {

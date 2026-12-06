@@ -215,9 +215,10 @@ func (w *Watcher) dispatchPush(ctx context.Context, s model.Session, kind model.
 	if w.Sender == nil {
 		return
 	}
-	// The session's project may turn its notifications down.
-	if !projects.Wants(s.ProjectNotify, kind != model.StatusCompleted) {
-		slog.Info("push skipped: project notifications", "provider", s.Provider, "session_id", s.ID, "operation", "push", "status", kind, "notify", s.ProjectNotify)
+	// The session's project may turn its notifications down, and the
+	// session's own level replaces the project's.
+	if level := projects.Level(s); !projects.Wants(level, kind != model.StatusCompleted) {
+		slog.Info("push skipped: notification level", "provider", s.Provider, "session_id", s.ID, "operation", "push", "status", kind, "notify", level, "session_notify", s.Notify)
 		return
 	}
 	w.mu.Lock()

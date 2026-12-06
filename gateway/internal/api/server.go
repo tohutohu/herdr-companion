@@ -122,6 +122,9 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /v1/sessions/{id}/interrupt", s.interrupt)
 	api.HandleFunc("POST /v1/sessions/{id}/side-question", s.sideQuestion)
 	api.HandleFunc("POST /v1/sessions/{id}/seen", s.markSeen)
+	if s.Projects != nil && s.Projects.Sessions != nil {
+		api.HandleFunc("POST /v1/sessions/{id}/notify", s.setSessionNotify)
+	}
 	api.HandleFunc("POST /v1/sessions/{id}/reload", s.reloadSession)
 	api.HandleFunc("GET /v1/sessions/{id}/messages/{mid}/images/{n}", s.getImage)
 	api.HandleFunc("GET /v1/sessions/{id}/images/content", s.imageContent)

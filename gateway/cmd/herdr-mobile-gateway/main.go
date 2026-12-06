@@ -200,7 +200,11 @@ func serve(args []string) error {
 	}
 	// Projects are the favorite folders: they group sessions and resident
 	// tasks and can turn their notifications down.
-	projectOf := &projects.Resolver{Store: favoriteDirs, MainCheckout: worktree.MainCheckout}
+	sessionLevels, err := projects.OpenSessionLevels(filepath.Join(config.StateDir(), "session-notify.json"))
+	if err != nil {
+		return err
+	}
+	projectOf := &projects.Resolver{Store: favoriteDirs, MainCheckout: worktree.MainCheckout, Sessions: sessionLevels}
 	svc.Annotate = projectOf.Annotate
 	offlineWindow := time.Duration(cfg.OfflineSessionDays) * 24 * time.Hour
 	direct, err := runtime.New(filepath.Join(config.StateDir(), "direct-sessions.json"), offlineWindow, agentProviders(agents)...)

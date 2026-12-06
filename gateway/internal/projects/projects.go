@@ -24,6 +24,8 @@ type Resolver struct {
 	// (worktree.MainCheckout), so a session in a worktree belongs to the
 	// project of its repository. Nil skips it.
 	MainCheckout func(ctx context.Context, dir string) (string, error)
+	// Sessions are the levels set on single sessions; may be nil.
+	Sessions *SessionLevels
 
 	mu sync.Mutex
 	// mains caches MainCheckout per folder ("" when it has none): git is
@@ -92,8 +94,13 @@ func match(list []favorites.Project, dir string) (favorites.Project, bool) {
 	return best, found
 }
 
-// Annotate fills in the session's project and notification level.
+// Annotate fills in the session's project, the project's notification level
+// and the session's own.
 func (r *Resolver) Annotate(s *model.Session) {
+	if r == nil {
+		return
+	}
+	s.Notify = r.Sessions.Get(s.ID)
 	if p, ok := r.Of(s.Cwd); ok {
 		s.ProjectPath = p.Path
 		if p.Notify != favorites.NotifyAll {
