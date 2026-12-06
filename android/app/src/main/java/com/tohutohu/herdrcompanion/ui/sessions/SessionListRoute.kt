@@ -44,6 +44,7 @@ fun SessionListRoute(
     val colors by container.sessionColors.colors.collectAsState(emptyMap())
     val loaded by container.sessions.collectAsState()
     val sessions = loaded.orEmpty()
+    val notifyFilter by container.settings.sessionNotifyFilter.collectAsState()
     val starts by container.sessionStarts.entries.collectAsState()
     val pendingStarts = starts.filter { entry -> !entry.listed && sessions.none { it.id == entry.sessionId } }
     LaunchedEffect(sessions, starts) {
@@ -119,5 +120,7 @@ fun SessionListRoute(
         },
         topContent = { UsageCardRoute() },
         snackbarHost = { SnackbarHost(snackbar) },
+        notifyFilter = notifyFilter,
+        onNotifyFilterChange = { scope.launch { container.settings.saveSessionNotifyFilter(it) } },
     )
 }

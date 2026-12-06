@@ -1,5 +1,9 @@
 package com.tohutohu.herdrcompanion.desktop
 
+import com.tohutohu.herdrcompanion.ui.sessions.NO_NOTIFYING_SESSIONS
+import com.tohutohu.herdrcompanion.ui.sessions.SessionNotifyFilter
+import com.tohutohu.herdrcompanion.ui.sessions.SessionNotifyFilterButton
+import com.tohutohu.herdrcompanion.ui.sessions.filterNotify
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -269,11 +273,13 @@ private fun FrameWindowScope.DesktopShell(
     val searchFocusRequester = remember { FocusRequester() }
     // The gateway searches the archive; until it answers, and when it cannot,
     // the pages loaded so far are filtered here.
+    // Only the current sessions are filtered; the archive pages on the gateway.
+    var notifyFilter by remember { mutableStateOf(DesktopPreferences.sessionNotifyFilter) }
     val foundArchived = if (state.showingArchived) state.archivedSearch.resultsFor(query) else null
     val listed = when {
         foundArchived != null -> remember(foundArchived, state.openSessionIds) { state.archivedRows(foundArchived) }
         state.showingArchived -> state.archivedSessions.filterDesktopSessions(query)
-        else -> state.sessions.filterDesktopSessions(query)
+        else -> state.sessions.filterNotify(notifyFilter).filterDesktopSessions(query)
     }
     val sessions = listed.map { it.copy(color = state.sessionColors[it.session.id]) }
     val highlightedId = if (searchFocused) sessions.getOrNull(highlightedIndex)?.session?.id else null
@@ -455,6 +461,12 @@ private fun FrameWindowScope.DesktopShell(
                             onChange = state::showArchived,
                             modifier = Modifier.weight(1f),
                         )
+                        if (!state.showingArchived) {
+                            SessionNotifyFilterButton(notifyFilter, {
+                                notifyFilter = it
+                                DesktopPreferences.sessionNotifyFilter = it
+                            })
+                        }
                         if (query.isNotBlank()) {
                             Text(
                                 "${sessions.size}/${listed.size}",
@@ -497,10 +509,10 @@ private fun FrameWindowScope.DesktopShell(
                                 isLoaded = state.listLoaded,
                                 isRefreshing = state.listRefreshing,
                                 error = state.listError,
-                                emptyMessage = if (query.isBlank()) {
-                                    "No sessions. Start Claude Code or Codex with New Session."
-                                } else {
-                                    "No sessions match \"$query\"."
+                                emptyMessage = when {
+                                    query.isNotBlank() -> "No sessions match \"$query\"."
+                                    notifyFilter != SessionNotifyFilter.ALL && state.sessions.isNotEmpty() -> NO_NOTIFYING_SESSIONS
+                                    else -> "No sessions. Start Claude Code or Codex with New Session."
                                 },
                                 busySessionIds = state.busySessionIds,
                                 engagedSessionIds = state.busySessionIds + state.archiveConfirmation.map { it.id },

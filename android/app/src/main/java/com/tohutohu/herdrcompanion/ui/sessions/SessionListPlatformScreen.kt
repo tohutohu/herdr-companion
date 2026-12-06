@@ -12,6 +12,8 @@ fun AndroidSessionListScreen(
     onAction: (SessionListAction) -> Unit,
     topContent: @Composable () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
+    notifyFilter: SessionNotifyFilter = SessionNotifyFilter.ALL,
+    onNotifyFilterChange: ((SessionNotifyFilter) -> Unit)? = null,
 ) {
     val selection = rememberSessionSelection()
     NavigationBackHandler(
@@ -25,5 +27,7 @@ fun AndroidSessionListScreen(
         topContent = topContent,
         snackbarHost = snackbarHost,
         selection = selection,
+        notifyFilter = notifyFilter,
+        onNotifyFilterChange = onNotifyFilterChange,
     )
 }

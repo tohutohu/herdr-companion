@@ -86,6 +86,8 @@ import kotlinx.coroutines.flow.filter
 
 private val FAB_CLEARANCE = 88.dp
 
+const val NO_NOTIFYING_SESSIONS = "通知オンのセッションはありません。"
+
 /**
  * Pure session-list rendering. Data access, lifecycle polling and Android
  * actions are supplied by [SessionListRoute] through state and events.
@@ -103,6 +105,9 @@ fun SessionListScreen(
     showNewSessionFab: Boolean = true,
     /** Called as the list nears its end while [SessionListUiState.hasMore] is set. */
     onLoadMore: () -> Unit = {},
+    notifyFilter: SessionNotifyFilter = SessionNotifyFilter.ALL,
+    /** Shows the filter button in the top bar when set. */
+    onNotifyFilterChange: ((SessionNotifyFilter) -> Unit)? = null,
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -111,7 +116,7 @@ fun SessionListScreen(
         if (searchOpen) searchFocusRequester.requestFocus()
     }
 
-    val sessions = state.sessions.filterSessionSearch(query)
+    val sessions = state.sessions.filterNotify(notifyFilter).filterSessionSearch(query)
     // A row grows when its last message wraps onto a second line.
     val rowsResized = pausePlacementOnChange(sessions) { a, b -> changedInPlace(a, b) { it.session.id } }
     val pendingStarts = state.pendingStarts.filter { it.matchesSessionSearch(query) }
@@ -173,6 +178,7 @@ fun SessionListScreen(
                             TopAppBar(
                                 title = { Text("Sessions") },
                                 actions = {
+                                    onNotifyFilterChange?.let { SessionNotifyFilterButton(notifyFilter, it) }
                                     IconButton(onClick = { searchOpen = true }) {
                                         Icon(Icons.Default.Search, contentDescription = "Search sessions")
                                     }
@@ -236,7 +242,11 @@ fun SessionListScreen(
                     if (state.isLoaded && sessions.isEmpty() && pendingStarts.isEmpty() && state.error == null && !state.hasMore) {
                         item(key = "empty") {
                             Text(
-                                if (query.isBlank()) state.emptyMessage else "No matching sessions.",
+                                when {
+                                    query.isNotBlank() -> "No matching sessions."
+                                    notifyFilter != SessionNotifyFilter.ALL && state.sessions.isNotEmpty() -> NO_NOTIFYING_SESSIONS
+                                    else -> state.emptyMessage
+                                },
                                 modifier = Modifier.animateItem().padding(16.dp),
                             )
                         }

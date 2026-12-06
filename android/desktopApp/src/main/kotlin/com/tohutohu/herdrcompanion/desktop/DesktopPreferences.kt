@@ -1,5 +1,6 @@
 package com.tohutohu.herdrcompanion.desktop
 
+import com.tohutohu.herdrcompanion.ui.sessions.SessionNotifyFilter
 import com.tohutohu.herdrcompanion.ui.sessions.SessionColor
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
@@ -86,6 +87,7 @@ object DesktopPreferences {
     private const val DIRECTORY_RECENTS_KEY = "directoryRecents"
     private const val AGENT_PRESETS_KEY = "agentPresets"
     private const val LAYOUT_KEY = "sessionLayout"
+    private const val SESSION_NOTIFY_FILTER_KEY = "sessionNotifyFilter"
     private const val USAGE_EXPANDED_KEY = "usageExpanded"
 
     private val store: Preferences
@@ -180,6 +182,10 @@ object DesktopPreferences {
     var notificationsEnabled: Boolean
         get() = store.getBoolean(NOTIFICATIONS_KEY, true)
         set(value) { store.putBoolean(NOTIFICATIONS_KEY, value) }
+
+    var sessionNotifyFilter: SessionNotifyFilter
+        get() = SessionNotifyFilter.fromStorage(store.get(SESSION_NOTIFY_FILTER_KEY, null))
+        set(value) { store.put(SESSION_NOTIFY_FILTER_KEY, value.name) }
 
     var automaticUpdateChecks: Boolean
         get() = store.getBoolean(UPDATE_CHECKS_KEY, true)

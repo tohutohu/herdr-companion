@@ -1,5 +1,6 @@
 package com.tohutohu.herdrcompanion.data
 
+import com.tohutohu.herdrcompanion.ui.sessions.SessionNotifyFilter
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -25,6 +26,7 @@ class SettingsStore(private val context: Context, scope: CoroutineScope) {
     private val pendingKey = stringPreferencesKey("pending_connection")
     private val resetKey = booleanPreferencesKey("reset_cache")
     private val themeModeKey = stringPreferencesKey("theme_mode")
+    private val sessionNotifyFilterKey = stringPreferencesKey("session_notify_filter")
     private val json = Json { ignoreUnknownKeys = true }
 
     private val flow = context.dataStore.data.map {
@@ -54,7 +56,18 @@ class SettingsStore(private val context: Context, scope: CoroutineScope) {
     })
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    private val _sessionNotifyFilter = MutableStateFlow(runBlocking {
+        SessionNotifyFilter.fromStorage(context.dataStore.data.first()[sessionNotifyFilterKey])
+    })
+    /** The session list's filter, kept across restarts. */
+    val sessionNotifyFilter: StateFlow<SessionNotifyFilter> = _sessionNotifyFilter.asStateFlow()
+
     val current: Settings get() = state.value
+
+    suspend fun saveSessionNotifyFilter(filter: SessionNotifyFilter) {
+        context.dataStore.edit { it[sessionNotifyFilterKey] = filter.name }
+        _sessionNotifyFilter.value = filter
+    }
 
     suspend fun saveThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[themeModeKey] = mode.storageValue }
