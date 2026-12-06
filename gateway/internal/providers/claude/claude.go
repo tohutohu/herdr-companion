@@ -33,6 +33,7 @@ type Provider struct {
 	transcripts  map[string]*cachedTranscript
 	cacheBytes   int64
 	configDir    string
+	index        transcriptIndex
 	sink         deadletter.Sink
 	// direct runs sessions through the Agent SDK sidecar (direct.go).
 	direct directState
@@ -66,7 +67,7 @@ func (p *Provider) transcriptPath(nativeID string) (string, error) {
 	if !sessionIDPattern.MatchString(nativeID) {
 		return "", providers.ErrNotFound
 	}
-	matches, _ := filepath.Glob(filepath.Join(p.configDir, "projects", "*", nativeID+".jsonl"))
+	matches := p.index.paths(filepath.Join(p.configDir, "projects"), nativeID)
 	if len(matches) == 0 {
 		return "", providers.ErrNotFound
 	}
@@ -133,21 +134,16 @@ func (p *Provider) Recent(ctx context.Context, since time.Time) ([]providers.Sum
 }
 
 func (p *Provider) RecentExcluding(ctx context.Context, since time.Time, exclude map[string]bool) ([]providers.Summary, error) {
-	matches, err := filepath.Glob(filepath.Join(p.configDir, "projects", "*", "*.jsonl"))
-	if err != nil {
-		return nil, err
-	}
 	type cand struct {
 		path string
 		mod  time.Time
 	}
 	var cands []cand
-	for _, m := range matches {
-		st, err := os.Stat(m)
-		if err != nil || st.ModTime().Before(since) {
+	for _, f := range p.index.all(filepath.Join(p.configDir, "projects")) {
+		if f.mod.Before(since) {
 			continue
 		}
-		cands = append(cands, cand{m, st.ModTime()})
+		cands = append(cands, cand{f.path, f.mod})
 	}
 	sort.Slice(cands, func(i, j int) bool { return cands[i].mod.After(cands[j].mod) })
 	if len(cands) > maxRecent {
