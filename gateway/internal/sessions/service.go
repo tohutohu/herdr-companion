@@ -290,24 +290,56 @@ func (s *Service) recentSessions(ctx context.Context, p providers.Provider, live
 // archivedConcurrency bounds the summaries read at once for the archive list.
 const archivedConcurrency = 8
 
+// archivedScan bounds the archived ids one filtered page looks at, so a
+// project with few archived sessions does not read the whole archive in one
+// request.
+const archivedScan = 200
+
 // Archived lists archived sessions, most recently archived first, starting at
 // the offset-th archived id. A limit <= 0 lists the rest. next is the offset
 // of the following page, or 0 when there is none. Sessions the provider no
 // longer knows are skipped, so a page may hold fewer than limit sessions.
-func (s *Service) Archived(ctx context.Context, offset, limit int) (out []model.Session, next int) {
+//
+// With keep, only the sessions it accepts are listed. A page then ends after
+// limit of them or after archivedScan ids, whichever comes first, so it may
+// be short or empty while next says more remain.
+func (s *Service) Archived(ctx context.Context, offset, limit int, keep func(*model.Session) bool) (out []model.Session, next int) {
 	if s.Archive == nil {
 		return nil, 0
 	}
 	ids := s.Archive.IDs()
+	offset = max(offset, 0)
 	if offset >= len(ids) {
 		return nil, 0
 	}
-	ids = ids[max(offset, 0):]
-	if limit > 0 && limit < len(ids) {
-		ids = ids[:limit]
-		next = max(offset, 0) + limit
+	end := len(ids)
+	switch {
+	case limit <= 0:
+	case keep == nil:
+		end = min(end, offset+limit)
+	default:
+		end = min(end, offset+max(limit, archivedScan))
 	}
 	live := s.liveAll(ctx)
+	for i, sess := range s.archivedSessions(ctx, live, ids[offset:end]) {
+		if sess == nil || (keep != nil && !keep(sess)) {
+			continue
+		}
+		out = append(out, *sess)
+		if keep != nil && limit > 0 && len(out) == limit {
+			end = offset + i + 1
+			break
+		}
+	}
+	if end < len(ids) {
+		next = end
+	}
+	return out, next
+}
+
+// archivedSessions reads the sessions of ids, in their order; nil for one
+// that is unknown or cannot be read.
+func (s *Service) archivedSessions(ctx context.Context, live map[string]*Resolved, ids []string) []*model.Session {
 	// Summaries read transcripts or call the Codex app-server; reading them
 	// one by one made a long archive take seconds.
 	found := make([]*model.Session, len(ids))
@@ -337,12 +369,7 @@ func (s *Service) Archived(ctx context.Context, offset, limit int) (out []model.
 		}()
 	}
 	wg.Wait()
-	for _, sess := range found {
-		if sess != nil {
-			out = append(out, *sess)
-		}
-	}
-	return out, next
+	return found
 }
 
 // ArchivedIDs returns the ids of archived sessions, most recently archived

@@ -303,6 +303,8 @@ Gateway が動かすセッションは、プロセスが無い間（Gateway の�
 
 `?archived=true` でアーカイブ済みを返す。`offset` と `limit`（0 以上の整数）を付けると
 1 ページ分を返し、続きがあれば `nextOffset` を付ける。`limit` なしなら全件。
+`project=<プロジェクトのフォルダ>` を付けるとそのプロジェクトのものだけを返す（空ならどのプロジェクトにも
+属さないもの）。このとき 1 ページは `limit` 件に満たない（0 件のこともある）まま `nextOffset` が付くことがある。
 
 ```json
 { "sessions": [Session, …], "nextOffset": 50 }

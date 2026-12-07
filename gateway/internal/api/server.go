@@ -323,7 +323,8 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 // listArchived lists archived sessions. With limit, it returns one page and
-// nextOffset when more remain; without it, every archived session.
+// nextOffset when more remain; without it, every archived session. With
+// project, only the sessions of that project (empty: of no project).
 func (s *Server) listArchived(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var offset, limit int
@@ -339,7 +340,12 @@ func (s *Server) listArchived(w http.ResponseWriter, r *http.Request) {
 		}
 		*v = n
 	}
-	list, next := s.Sessions.Archived(r.Context(), offset, limit)
+	var keep func(*model.Session) bool
+	if q.Has("project") {
+		project := q.Get("project")
+		keep = func(sess *model.Session) bool { return sess.ProjectPath == project }
+	}
+	list, next := s.Sessions.Archived(r.Context(), offset, limit, keep)
 	if list == nil {
 		list = []model.Session{}
 	}

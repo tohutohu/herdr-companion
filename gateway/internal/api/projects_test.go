@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -118,5 +119,58 @@ func Test通知を切ったプロジェクトのセッションに個別の段�
 	_, body = do(t, ts, tok, "GET", "/v1/capabilities", nil, "")
 	if !strings.Contains(string(body), `"sessionNotify":true`) {
 		t.Fatalf("capabilities = %s", body)
+	}
+}
+
+func Testアーカイブ一覧をプロジェクトで絞れる(t *testing.T) {
+	store, err := favorites.Open(filepath.Join(t.TempDir(), "favorites.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, fp, _, tok := newTestServer(t, func(s *Server) {
+		s.Favorites = store
+		s.Projects = &projects.Resolver{Store: store}
+		s.Sessions.Annotate = s.Projects.Annotate
+	})
+	do(t, ts, tok, "POST", "/v1/sessions/archive", []byte(`{"ids":["fake:s1","fake:old"]}`), "application/json")
+
+	page := func(query string) (string, int) {
+		t.Helper()
+		resp, body := do(t, ts, tok, "GET", "/v1/sessions?archived=true"+query, nil, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d: %s", resp.StatusCode, body)
+		}
+		var got struct{ NextOffset int }
+		json.Unmarshal(body, &got)
+		return strings.Join(sessionIDs(t, body), ","), got.NextOffset
+	}
+	in := "&project=" + url.QueryEscape(fp.root)
+
+	// どのプロジェクトにも登録していない間は「その他」に入る
+	if ids, next := page("&project=&limit=30"); ids != "fake:old,fake:s1" || next != 0 {
+		t.Errorf("no project = %q, next %d", ids, next)
+	}
+	if ids, next := page(in + "&limit=30"); ids != "" || next != 0 {
+		t.Errorf("unregistered project = %q, next %d", ids, next)
+	}
+
+	if _, err := store.Add(fp.root, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ids, next := page(in + "&limit=1"); ids != "fake:old" || next != 1 {
+		t.Errorf("first page = %q, next %d", ids, next)
+	}
+	if ids, next := page(in + "&offset=1&limit=1"); ids != "fake:s1" || next != 0 {
+		t.Errorf("second page = %q, next %d", ids, next)
+	}
+	if ids, next := page(in); ids != "fake:old,fake:s1" || next != 0 {
+		t.Errorf("all = %q, next %d", ids, next)
+	}
+	if ids, next := page("&project=&limit=30"); ids != "" || next != 0 {
+		t.Errorf("no project after registering = %q, next %d", ids, next)
+	}
+	// 絞らなければこれまでどおり
+	if ids, _ := page("&limit=30"); ids != "fake:old,fake:s1" {
+		t.Errorf("unfiltered = %q", ids)
 	}
 }
