@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -39,8 +40,10 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -188,10 +191,13 @@ private fun Stat(text: String, color: Color) {
 }
 
 /**
- * One project: its notification level, and its sessions and resident tasks
- * on two tabs, with a button to start either here. "その他" has no settings
- * and no button. [residentBackend] is null when the gateway has no resident
- * tasks.
+ * One project: its notification level, and its sessions, resident tasks and
+ * archived sessions on tabs, with a button to start a session or a task
+ * here. "その他" has no settings and no button. [residentBackend] is null
+ * when the gateway has no resident tasks.
+ *
+ * [archived] is read when its tab is opened ([onLoadArchived]) and page by
+ * page as its end is reached ([onLoadMoreArchived]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -207,8 +213,13 @@ fun ProjectDetailScreen(
     onNewSession: (cwd: String) -> Unit,
     onNewTask: (cwd: String) -> Unit,
     modifier: Modifier = Modifier,
+    archived: ProjectArchivedUiState = ProjectArchivedUiState(),
+    onLoadArchived: () -> Unit = {},
+    onLoadMoreArchived: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val loadArchived by rememberUpdatedState(onLoadArchived)
+    LaunchedEffect(tab) { if (tab == 2) loadArchived() }
     val project = group?.project
     Scaffold(
         modifier = modifier,
@@ -250,6 +261,7 @@ fun ProjectDetailScreen(
             PrimaryTabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("セッション ${group.sessions.size}") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("常駐 ${group.tasks?.size ?: "–"}") })
+                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("アーカイブ済み", maxLines = 1) })
             }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                 if (tab == 0) {
@@ -265,6 +277,34 @@ fun ProjectDetailScreen(
                             color = item.color,
                         )
                         HorizontalDivider()
+                    }
+                } else if (tab == 2) {
+                    val sessions = archived.sessions
+                    archived.error?.let { item { EmptyLine("アーカイブ済みのセッションを読み込めませんでした: $it") } }
+                    if (sessions != null && sessions.isEmpty() && archived.nextOffset == null) {
+                        item { EmptyLine("このプロジェクトのアーカイブ済みセッションはありません") }
+                    }
+                    items(sessions.orEmpty(), key = { it.session.id }) { item ->
+                        SessionRow(
+                            s = item.session,
+                            relativeUpdatedAt = item.relativeUpdatedAt,
+                            selected = false,
+                            selecting = false,
+                            onClick = { onOpenSession(item.session.id) },
+                            onLongClick = { onOpenSession(item.session.id) },
+                            color = item.color,
+                        )
+                        HorizontalDivider()
+                    }
+                    if ((sessions == null && archived.error == null) || archived.nextOffset != null) {
+                        item(key = "archived-more") {
+                            // Shown at the end of what is loaded: read the next page.
+                            val loadMore by rememberUpdatedState(onLoadMoreArchived)
+                            LaunchedEffect(archived.nextOffset) { if (archived.nextOffset != null) loadMore() }
+                            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = "読み込み中" })
+                            }
+                        }
                     }
                 } else {
                     val tasks = group.tasks

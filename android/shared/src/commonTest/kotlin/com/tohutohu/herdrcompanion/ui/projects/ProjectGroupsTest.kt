@@ -48,6 +48,13 @@ class ProjectGroupsTest {
     }
 
     @Test
+    fun `アーカイブ済みの一覧からそのプロジェクトのものだけを残す`() {
+        val all = listOf(session("s1", "/w/klon"), session("s2", "/w/bot"), session("s3", null), session("s4", "/w/removed"))
+        assertEquals(listOf("s2"), sessionsOfProject(listOf(bot, klon), "/w/bot", all).map { it.session.id })
+        assertEquals(listOf("s3", "s4"), sessionsOfProject(listOf(bot, klon), OTHER_PROJECT_KEY, all).map { it.session.id })
+    }
+
+    @Test
     fun `何も余らなければその他は出さず常駐が未取得なら件数は空のまま`() {
         val groups = groupByProject(listOf(bot), listOf(session("s1", "/w/bot")), null)
         assertEquals(listOf("/w/bot"), groups.map { it.key })

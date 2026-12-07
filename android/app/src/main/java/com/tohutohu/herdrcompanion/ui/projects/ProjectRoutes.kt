@@ -18,12 +18,15 @@ import com.tohutohu.herdrcompanion.container
 import com.tohutohu.herdrcompanion.data.api.GatewayEvent
 import com.tohutohu.herdrcompanion.data.api.affectsSessionList
 import com.tohutohu.herdrcompanion.data.api.pollWithEvents
+import com.tohutohu.herdrcompanion.data.toEntity
 import com.tohutohu.herdrcompanion.ui.resident.ResidentBackend
 import com.tohutohu.herdrcompanion.ui.resident.ResidentSupport
 import com.tohutohu.herdrcompanion.ui.resident.loadResidentHome
+import com.tohutohu.herdrcompanion.ui.sessions.ArchivedSessionsPager
 import com.tohutohu.herdrcompanion.ui.sessions.SessionListItemUiState
 import com.tohutohu.herdrcompanion.ui.toUiModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 private const val POLL_MS = 5_000L
@@ -119,6 +122,7 @@ fun ProjectEntry(
     var busy by remember { mutableStateOf(false) }
     var notifyError by remember { mutableStateOf<String?>(null) }
     val group = data.state.groups?.firstOrNull { it.key == key }
+    val archived = rememberProjectArchive(key)
     ProjectDetailScreen(
         group = group,
         residentBackend = data.backend,
@@ -148,5 +152,59 @@ fun ProjectEntry(
         onOpenTask = onOpenTask,
         onNewSession = onNewSession,
         onNewTask = onNewTask,
+        archived = archived.state,
+        onLoadArchived = archived::load,
+        onLoadMoreArchived = archived::loadMore,
     )
+}
+
+/** The archived sessions of the project [key], read from the gateway (not cached). */
+private class ProjectArchive(
+    val state: ProjectArchivedUiState,
+    private val scope: CoroutineScope,
+    private val pager: ArchivedSessionsPager,
+    private val onError: (String?) -> Unit,
+) {
+    /** Reads from the top, as far as it had been read. */
+    fun load() = run { pager.load(keepLoaded = true) }
+
+    fun loadMore() = run { pager.loadMore() }
+
+    private fun run(block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block()
+                onError(null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError(e.message ?: e.toString())
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberProjectArchive(key: String): ProjectArchive {
+    val container = LocalContext.current.container
+    val repo = container.repository
+    val projects by container.projects.projects.collectAsState()
+    val colors by container.sessionColors.colors.collectAsState(emptyMap())
+    val scope = rememberCoroutineScope()
+    val pager = remember(repo, key) { ArchivedSessionsPager { offset, limit -> repo.archivedSessions(offset, limit, key) } }
+    var error by remember(pager) { mutableStateOf<String?>(null) }
+    val loaded = pager.sessions
+    val known = projects
+    // A gateway that cannot filter lists every project's sessions: keep this one's.
+    val rows = remember(loaded, known, colors, key) {
+        if (loaded == null || known == null) return@remember null
+        val now = System.currentTimeMillis()
+        val all = loaded.map {
+            val entity = it.toEntity(now, listed = false)
+            SessionListItemUiState(entity.toUiModel(), DateUtils.getRelativeTimeSpanString(entity.updatedAt).toString(), color = colors[entity.id])
+        }
+        sessionsOfProject(known, key, all)
+    }
+    val state = ProjectArchivedUiState(sessions = rows, nextOffset = pager.nextOffset.takeIf { pager.hasMore }, error = error)
+    return ProjectArchive(state, scope, pager) { error = it }
 }

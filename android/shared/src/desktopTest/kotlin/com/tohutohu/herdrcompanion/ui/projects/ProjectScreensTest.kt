@@ -142,6 +142,53 @@ class ProjectScreensTest {
     }
 
     @Test
+    fun アーカイブ済みのタブを開くと読み込み末尾で続きを読む() {
+        var archived by mutableStateOf(ProjectArchivedUiState())
+        var loads = 0
+        val more = mutableListOf<Int?>()
+        var opened: String? = null
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.size(390.dp, 780.dp)) {
+                    ProjectDetailScreen(
+                        group = groups().first(),
+                        residentBackend = backend,
+                        notifyBusy = false,
+                        error = null,
+                        onBack = {}, onNotify = {}, onOpenSession = { opened = it }, onOpenTask = {}, onNewSession = {}, onNewTask = {},
+                        archived = archived,
+                        onLoadArchived = { loads++ },
+                        onLoadMoreArchived = { more += archived.nextOffset },
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertEquals(0, loads)
+        rule.onNodeWithText("アーカイブ済み").performClick()
+        rule.waitForIdle()
+        assertEquals(1, loads)
+        rule.onNodeWithContentDescription("読み込み中").assertExists()
+
+        // 最初のページにこのプロジェクトのものが無くても続きを読む
+        archived = ProjectArchivedUiState(sessions = emptyList(), nextOffset = 30)
+        rule.waitForIdle()
+        assertEquals(listOf<Int?>(30), more)
+        rule.onNodeWithText("このプロジェクトのアーカイブ済みセッションはありません").assertDoesNotExist()
+
+        archived = ProjectArchivedUiState(sessions = listOf(session("a1", "arbscan 初期調査", bot.path, Status.OFFLINE)))
+        rule.waitForIdle()
+        assertEquals(listOf<Int?>(30), more)
+        rule.onNodeWithContentDescription("読み込み中").assertDoesNotExist()
+        screenshot("project-archived")
+        rule.onNodeWithText("arbscan 初期調査").performClick()
+        assertEquals("a1", opened)
+
+        archived = ProjectArchivedUiState(sessions = emptyList())
+        rule.onNodeWithText("このプロジェクトのアーカイブ済みセッションはありません").assertExists()
+    }
+
+    @Test
     fun その他には通知の設定と新規作成を出さない() {
         rule.setContent {
             MaterialTheme {

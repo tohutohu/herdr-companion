@@ -102,9 +102,13 @@ class GatewayApi(
      * One page of archived sessions, most recently archived first. A limit of
      * 0 asks for the rest. Gateways without paging return every session and
      * no [SessionsResponse.nextOffset].
+     *
+     * With [project] (a project's folder, or "" for no project) the gateway
+     * lists only that project's sessions; a page may then be short or empty
+     * while more remain. Older gateways ignore it and list every session.
      */
-    suspend fun archivedSessions(offset: Int, limit: Int): SessionsResponse =
-        get(url("v1", "sessions", query = mapOf("archived" to "true", "offset" to "$offset", "limit" to "$limit")))
+    suspend fun archivedSessions(offset: Int, limit: Int, project: String? = null): SessionsResponse =
+        get(url("v1", "sessions", query = mapOf("archived" to "true", "offset" to "$offset", "limit" to "$limit", "project" to project)))
 
     /**
      * Archived sessions whose list fields (title, project, folder, id, last

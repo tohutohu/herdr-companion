@@ -52,7 +52,7 @@ fun groupByProject(
     tasks: List<ResidentTaskDto>?,
 ): List<ProjectGroup> {
     val known = projects.mapTo(HashSet()) { it.path }
-    fun keyOf(path: String?) = path?.takeIf { it in known } ?: OTHER_PROJECT_KEY
+    fun keyOf(path: String?) = projectKey(known, path)
     val sessionsBy = sessions.groupBy { keyOf(it.session.projectPath) }
     val tasksBy = tasks?.groupBy { keyOf(it.projectPath) }
     val groups = projects.map { p ->
@@ -62,6 +62,31 @@ fun groupByProject(
     val otherTasks = tasksBy?.get(OTHER_PROJECT_KEY).orEmpty()
     return if (otherSessions.isEmpty() && otherTasks.isEmpty()) groups
     else groups + ProjectGroup(null, otherSessions, tasksBy?.let { otherTasks })
+}
+
+private fun projectKey(known: Set<String>, path: String?) = path?.takeIf { it in known } ?: OTHER_PROJECT_KEY
+
+/**
+ * The archived sessions of the project [key] loaded so far. They are not in
+ * [ProjectGroup.sessions]: the archive is read from the gateway page by page
+ * only while it is shown.
+ */
+data class ProjectArchivedUiState(
+    /** Null until the first page was read. */
+    val sessions: List<SessionListItemUiState>? = null,
+    /** Where the next page starts; null when there is none to read. */
+    val nextOffset: Int? = null,
+    val error: String? = null,
+)
+
+/** Those of [sessions] that belong to the project [key], grouped as [groupByProject] does. */
+fun sessionsOfProject(
+    projects: List<ProjectDto>,
+    key: String,
+    sessions: List<SessionListItemUiState>,
+): List<SessionListItemUiState> {
+    val known = projects.mapTo(HashSet()) { it.path }
+    return sessions.filter { projectKey(known, it.session.projectPath) == key }
 }
 
 /**

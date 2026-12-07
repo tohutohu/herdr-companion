@@ -148,7 +148,8 @@ class SessionRepository(
 
     private fun messageLock(sessionId: String): Mutex = messageLocks.getOrPut(sessionId) { Mutex() }
 
-    suspend fun archivedSessions(offset: Int, limit: Int): SessionsResponse = api.archivedSessions(offset, limit)
+    suspend fun archivedSessions(offset: Int, limit: Int, project: String? = null): SessionsResponse =
+        api.archivedSessions(offset, limit, project)
 
     /** Null when the gateway cannot search. */
     suspend fun searchArchivedSessions(query: String): List<SessionDto>? =

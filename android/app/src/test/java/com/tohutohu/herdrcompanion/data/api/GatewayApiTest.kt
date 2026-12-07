@@ -237,6 +237,14 @@ class GatewayApiTest {
         assertTrue(archived.single().archived)
         assertTrue(!archived.single().isLive)
 
+        // プロジェクトで絞る。空文字は「どのプロジェクトにも属さない」
+        server.enqueue(MockResponse.Builder().body("""{"sessions":[]}""").build())
+        api.archivedSessions(offset = 30, limit = 30, project = "/w/my bot")
+        assertEquals("/v1/sessions?archived=true&offset=30&limit=30&project=%2Fw%2Fmy%20bot", server.takeRequest().target)
+        server.enqueue(MockResponse.Builder().body("""{"sessions":[]}""").build())
+        api.archivedSessions(offset = 0, limit = 30, project = "")
+        assertEquals("/v1/sessions?archived=true&offset=0&limit=30&project=", server.takeRequest().target)
+
         server.enqueue(MockResponse.Builder().body(session).build())
         assertTrue(api.archive("claude:s1").archived)
         server.takeRequest().let {
