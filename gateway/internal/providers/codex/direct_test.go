@@ -20,6 +20,8 @@ type directServer struct {
 	mu    sync.Mutex
 	calls []directCall
 	turn  int
+	// list answers thread/list from its params; nil answers with no threads.
+	list func(params map[string]any) any
 }
 
 type directCall struct {
@@ -66,6 +68,10 @@ func (s *directServer) serve() {
 			}
 		case "turn/start":
 			result = map[string]any{"turn": map[string]any{"id": "turn-" + string(rune('0'+turn)), "status": "inProgress"}}
+		case "thread/list":
+			if s.list != nil {
+				result = s.list(m.Params)
+			}
 		}
 		if len(m.ID) > 0 {
 			s.send(map[string]any{"id": json.RawMessage(m.ID), "result": result})

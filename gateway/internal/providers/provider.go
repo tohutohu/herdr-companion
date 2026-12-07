@@ -192,7 +192,6 @@ type Summary struct {
 }
 
 // FilteredRecentProvider can skip unwanted native IDs before reading history.
-// Filtering does not backfill beyond the provider's normal candidate limit.
 type FilteredRecentProvider interface {
 	RecentExcluding(ctx context.Context, since time.Time, exclude map[string]bool) ([]Summary, error)
 }
@@ -208,7 +207,9 @@ type Provider interface {
 	DisplayName() string // e.g. "Claude Code"
 
 	Summary(ctx context.Context, nativeID string, live *Live) (*Summary, error)
-	// Recent lists sessions updated since the given time (for offline entries).
+	// Recent lists every session updated since the given time, newest first
+	// (for offline entries). The zero time lists them all: the result must
+	// not be cut to a fixed number, or older sessions vanish from the list.
 	Recent(ctx context.Context, since time.Time) ([]Summary, error)
 	Messages(ctx context.Context, nativeID string, live *Live) ([]model.Message, error)
 	// Image returns inline image bytes referenced by a message.

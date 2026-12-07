@@ -141,7 +141,7 @@ func newTestServer(t *testing.T, opts ...func(*Server)) (*httptest.Server, *fake
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := sessions.New(time.Hour, dp)
+	svc := sessions.New(dp)
 	svc.Archive = arch
 	direct, err := runtime.New(filepath.Join(t.TempDir(), "direct.json"), time.Hour, dp)
 	if err != nil {
@@ -965,7 +965,7 @@ func Test会話APIは一括取得で差分とETagを返す(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &combinedProvider{fakeProvider: &fakeProvider{root: t.TempDir()}}
-	srv := &Server{Config: cfg, Sessions: sessions.New(0, p)}
+	srv := &Server{Config: cfg, Sessions: sessions.New(p)}
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	path := "/v1/sessions/fake:s1/messages?after=m2"

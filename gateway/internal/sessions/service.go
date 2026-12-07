@@ -23,8 +23,7 @@ type Archive interface {
 }
 
 type Service struct {
-	providers     []providers.Provider
-	offlineWindow time.Duration
+	providers []providers.Provider
 	// Archive hides archived offline sessions from List. Optional.
 	Archive Archive
 	// Direct is the runtime of the sessions the gateway runs. Optional in
@@ -39,8 +38,8 @@ type Service struct {
 	Annotate func(*model.Session)
 }
 
-func New(offlineWindow time.Duration, ps ...providers.Provider) *Service {
-	return &Service{providers: ps, offlineWindow: offlineWindow}
+func New(ps ...providers.Provider) *Service {
+	return &Service{providers: ps}
 }
 
 // Resolved is a session with the handles needed to act on it.
@@ -202,8 +201,9 @@ func (s *Service) liveSessions(ctx context.Context, live map[string]*Resolved) [
 	return out
 }
 
-// List returns live sessions first plus recently updated offline ones. Live
-// summaries and each provider's recent sessions are read concurrently.
+// List returns live sessions first, then every offline session that is not
+// archived, however old: a session leaves the list only when it is archived.
+// Live summaries and each provider's offline sessions are read concurrently.
 func (s *Service) List(ctx context.Context) ([]model.Session, error) {
 	live := s.liveAll(ctx)
 	var liveOut []model.Session
@@ -214,15 +214,12 @@ func (s *Service) List(ctx context.Context) ([]model.Session, error) {
 		defer wg.Done()
 		liveOut = s.liveSessions(ctx, live)
 	}()
-	if s.offlineWindow > 0 {
-		since := time.Now().Add(-s.offlineWindow)
-		for i, p := range s.providers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				offline[i] = s.recentSessions(ctx, p, live, since)
-			}()
-		}
+	for i, p := range s.providers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			offline[i] = s.offlineSessions(ctx, p, live)
+		}()
 	}
 	wg.Wait()
 	out := liveOut
@@ -239,9 +236,14 @@ func (s *Service) List(ctx context.Context) ([]model.Session, error) {
 	return out, nil
 }
 
-// recentSessions returns p's recently updated sessions that are neither live
-// nor archived.
-func (s *Service) recentSessions(ctx context.Context, p providers.Provider, live map[string]*Resolved, since time.Time) []model.Session {
+// offlineSessions returns all of p's sessions that are neither live, archived
+// nor hidden.
+func (s *Service) offlineSessions(ctx context.Context, p providers.Provider, live map[string]*Resolved) []model.Session {
+	var hidden map[string]bool
+	if s.Hidden != nil {
+		hidden = s.Hidden(ctx)
+	}
+	var since time.Time // the zero time: no session is too old to list
 	var recent []providers.Summary
 	var err error
 	if filtered, ok := p.(providers.FilteredRecentProvider); ok {
@@ -259,16 +261,20 @@ func (s *Service) recentSessions(ctx context.Context, p providers.Provider, live
 				}
 			}
 		}
+		// Resident runs far outnumber sessions; reading their history only
+		// to drop them afterwards made the list slow.
+		for id := range hidden {
+			name, native, ok := SplitID(id)
+			if ok && name == p.Name() {
+				exclude[native] = true
+			}
+		}
 		recent, err = filtered.RecentExcluding(ctx, since, exclude)
 	} else {
 		recent, err = p.Recent(ctx, since)
 	}
 	if err != nil {
 		slog.Warn("listing recent sessions failed", "provider", p.Name(), "operation", "recent", "error", err)
-	}
-	var hidden map[string]bool
-	if s.Hidden != nil {
-		hidden = s.Hidden(ctx)
 	}
 	var out []model.Session
 	for i := range recent {

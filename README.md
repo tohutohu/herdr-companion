@@ -158,7 +158,7 @@ On a running session you can change the model and reasoning effort, switch the m
 
 If the Gateway stops while a session is working, that turn is cut off (the agent process ends with the Gateway) and the session shows as failed after the restart; nothing is re-run. History stays readable, and the next message resumes the session under the same id in a new process.
 
-Sessions the Gateway does not run, such as ones started in a terminal, are listed as offline when they were updated within `offlineSessionDays`. **Resume** restarts one in the Gateway under the same id. A session the Gateway runs whose process has stopped is not offline: the next message restarts it. A finished turn stays unread until you open the session.
+Sessions the Gateway does not run, such as ones started in a terminal, are listed as offline until you archive them, however old they are. A session the Gateway ran becomes offline after `offlineSessionDays` without activity. **Resume** restarts one in the Gateway under the same id. A session the Gateway runs whose process has stopped is not offline: the next message restarts it. A finished turn stays unread until you open the session.
 
 ### Pre-flight folder check (Jev, optional)
 

@@ -157,7 +157,7 @@ func newDirectServer(t *testing.T) (*httptest.Server, *directFake, string) {
 	root, _ = filepath.EvalSymlinks(root) // the launcher resolves /var to /private/var
 	fp := &fakeProvider{root: root}
 	dp := &directFake{fakeProvider: fp, infos: map[string]*providers.DirectInfo{}, trusted: true}
-	svc := sessions.New(72*time.Hour, dp)
+	svc := sessions.New(dp)
 	arch, err := archive.Open(filepath.Join(t.TempDir(), "archive.json"))
 	if err != nil {
 		t.Fatal(err)

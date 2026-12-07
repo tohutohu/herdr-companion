@@ -23,8 +23,9 @@ import (
 
 const providerName = "claude"
 
-// Max offline sessions returned by Recent.
-const maxRecent = 30
+// recentConcurrency bounds the transcripts Recent parses at once. After a
+// gateway start none is cached, and reading them one by one took too long.
+const recentConcurrency = 8
 
 type Provider struct {
 	summaryMu    sync.Mutex
@@ -135,40 +136,47 @@ func (p *Provider) Recent(ctx context.Context, since time.Time) ([]providers.Sum
 
 func (p *Provider) RecentExcluding(ctx context.Context, since time.Time, exclude map[string]bool) ([]providers.Summary, error) {
 	type cand struct {
-		path string
-		mod  time.Time
+		path, id string
+		mod      time.Time
 	}
 	var cands []cand
 	for _, f := range p.index.all(filepath.Join(p.configDir, "projects")) {
 		if f.mod.Before(since) {
 			continue
 		}
-		cands = append(cands, cand{f.path, f.mod})
-	}
-	sort.Slice(cands, func(i, j int) bool { return cands[i].mod.After(cands[j].mod) })
-	if len(cands) > maxRecent {
-		cands = cands[:maxRecent]
-	}
-	var out []providers.Summary
-	for _, c := range cands {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
-		}
-		id := strings.TrimSuffix(filepath.Base(c.path), ".jsonl")
+		// Excluded ids are dropped before any transcript is read.
+		id := strings.TrimSuffix(filepath.Base(f.path), ".jsonl")
 		if exclude[id] {
 			continue
 		}
-		s, err := p.summaryPath(ctx, c.path, id, nil)
-		if err != nil {
-			continue
-		}
-		if s.LastMessage == "" {
-			continue // empty or metadata-only sessions
-		}
-		s.NativeID = id
-		out = append(out, s)
+		cands = append(cands, cand{f.path, id, f.mod})
 	}
-	return out, nil
+	sort.Slice(cands, func(i, j int) bool { return cands[i].mod.After(cands[j].mod) })
+	found := make([]*providers.Summary, len(cands))
+	sem := make(chan struct{}, recentConcurrency)
+	var wg sync.WaitGroup
+	for i, c := range cands {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			s, err := p.summaryPath(ctx, c.path, c.id, nil)
+			if err != nil || s.LastMessage == "" {
+				return // unreadable, empty or metadata-only sessions
+			}
+			s.NativeID = c.id
+			found[i] = &s
+		}()
+	}
+	wg.Wait()
+	out := make([]providers.Summary, 0, len(found))
+	for _, s := range found {
+		if s != nil {
+			out = append(out, *s)
+		}
+	}
+	return out, ctx.Err()
 }
 
 // Messages returns messages that may be shared with other callers; they must

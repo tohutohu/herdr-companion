@@ -10,7 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/tohutohu/herdr-android-client/gateway/internal/model"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/providers"
@@ -132,7 +131,7 @@ func TestProviderエラー後の曖昧な再送を拒否する(t *testing.T) {
 	p := &uncertainSendProvider{fakeProvider: &fakeProvider{root: t.TempDir()}}
 	ts, _, _, token := newTestServer(t, func(s *Server) {
 		s.MessageDelivery, _ = OpenMessageDeliveryStore(t.TempDir())
-		s.Sessions = sessions.New(time.Hour, p)
+		s.Sessions = sessions.New(p)
 		s.Sessions.Direct = s.Direct
 	})
 	for range 2 {

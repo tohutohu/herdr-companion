@@ -29,8 +29,12 @@ import (
 )
 
 const (
-	providerName    = "codex"
-	maxRecent       = 30
+	providerName = "codex"
+	// recentPage is the page size of thread/list; recentPages bounds the pages
+	// read so a broken cursor cannot loop forever.
+	recentPage      = 100
+	recentPages     = 200
+	recentTTL       = 5 * time.Second
 	requestIDPrefix = "codex-request:"
 	callTimeout     = 30 * time.Second
 )
@@ -52,6 +56,10 @@ type Provider struct {
 	cacheBytes      int
 	actionVersion   atomic.Uint64
 	summaryEntries  map[string]*summaryRolloutEntry
+
+	recentMu  sync.Mutex
+	recentAt  time.Time
+	recentAll []providers.Summary // every thread, newest first; see Recent
 
 	directMu sync.Mutex
 	direct   map[string]*directThread
@@ -347,27 +355,60 @@ func summaryFromMetadata(th *Thread) providers.Summary {
 	return s
 }
 
+// Recent lists the threads updated since the given time, newest first. The
+// full list (the zero time) takes a thread/list call per hundred threads, and
+// every client polls it, so it is reused for recentTTL; a caller that arrives
+// during a read waits for that read instead of starting another.
 func (p *Provider) Recent(ctx context.Context, since time.Time) ([]providers.Summary, error) {
+	if !since.IsZero() {
+		return p.listThreads(ctx, since)
+	}
+	p.recentMu.Lock()
+	defer p.recentMu.Unlock()
+	if p.recentAll == nil || time.Since(p.recentAt) >= recentTTL {
+		all, err := p.listThreads(ctx, since)
+		if err != nil {
+			return all, err
+		}
+		p.recentAll, p.recentAt = all, time.Now()
+	}
+	return append([]providers.Summary(nil), p.recentAll...), nil
+}
+
+func (p *Provider) listThreads(ctx context.Context, since time.Time) ([]providers.Summary, error) {
 	c, err := p.client(ctx)
 	if err != nil {
 		return nil, err
 	}
 	cctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	var r struct {
-		Data []Thread `json:"data"`
-	}
-	params := map[string]any{"limit": maxRecent, "sortKey": "updated_at", "sortDirection": "desc"}
-	if err := c.call(cctx, "thread/list", params, &r); err != nil {
-		return nil, err
-	}
-	var out []providers.Summary
-	for i := range r.Data {
-		th := &r.Data[i]
-		if th.UpdatedAt < since.Unix() {
-			continue
+	// Every page is read: stopping at the first one hid all but the newest
+	// threads from the list.
+	out := []providers.Summary{}
+	cursor := ""
+	for range recentPages {
+		var r struct {
+			Data       []Thread `json:"data"`
+			NextCursor *string  `json:"nextCursor"`
 		}
-		out = append(out, summaryFromThread(th))
+		params := map[string]any{"limit": recentPage, "sortKey": "updated_at", "sortDirection": "desc"}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		if err := c.call(cctx, "thread/list", params, &r); err != nil {
+			return out, err
+		}
+		for i := range r.Data {
+			th := &r.Data[i]
+			if th.UpdatedAt < since.Unix() {
+				return out, nil // newest first: the rest is older still
+			}
+			out = append(out, summaryFromThread(th))
+		}
+		if r.NextCursor == nil || *r.NextCursor == "" || len(r.Data) == 0 {
+			break
+		}
+		cursor = *r.NextCursor
 	}
 	return out, nil
 }

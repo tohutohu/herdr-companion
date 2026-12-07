@@ -157,7 +157,7 @@ Gateway が動かすセッションは、Claude Code なら Agent SDK のサイ�
 | `completed` | 最後のターンが完了 |
 | `idle` | 待機中 |
 | `failed` | 最後のターンが失敗 |
-| `offline` | Gateway が動かしていない（ターミナルや 1.x の Herdr のペインで始めたものなど。直近 `offlineSessionDays` 日、既定 3 日以内に更新されたもの）。`resume` で同じ ID のまま Gateway が再開する |
+| `offline` | Gateway が動かしていない（ターミナルや 1.x の Herdr のペインで始めたもの、`offlineSessionDays` 日、既定 3 日動きがなかったものなど）。古さや件数では絞らず、アーカイブするまで一覧に出る。`resume` で同じ ID のまま Gateway が再開する |
 
 Gateway が動かすセッションは、プロセスが無い間（Gateway の再起動後など）も `offline` にならず `idle` で、
 `canSend: true` のまま一覧に残る。次のメッセージで同じ ID のまま新しいプロセスで再開する。

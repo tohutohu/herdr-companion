@@ -50,7 +50,7 @@ func (stubProvider) Summary(_ context.Context, id string, _ *providers.Live) (*p
 }
 
 // withLive returns a service over p whose runtime runs the given native ids.
-func withLive(t *testing.T, window time.Duration, p providers.Provider, ids ...string) *Service {
+func withLive(t *testing.T, p providers.Provider, ids ...string) *Service {
 	t.Helper()
 	rt := &directStub{Provider: p, infos: map[string]providers.DirectInfo{}}
 	m, err := runtime.New(filepath.Join(t.TempDir(), "d.json"), time.Hour, rt)
@@ -62,7 +62,7 @@ func withLive(t *testing.T, window time.Duration, p providers.Provider, ids ...s
 			t.Fatal(err)
 		}
 	}
-	s := New(window, p)
+	s := New(p)
 	s.Direct = m
 	return s
 }
@@ -109,7 +109,7 @@ func Test一括取得でも履歴未保存の稼働中セッションを開け�
 		{"稼働中の取得失敗", "claude:live", context.DeadlineExceeded, context.DeadlineExceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := withLive(t, 0, conversationProvider{err: tc.err}, "live")
+			s := withLive(t, conversationProvider{err: tc.err}, "live")
 			sess, msgs, err := s.Conversation(context.Background(), tc.id)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("error = %v, want %v", err, tc.wantErr)
@@ -140,7 +140,7 @@ func (p *filteredListProvider) RecentExcluding(_ context.Context, _ time.Time, e
 }
 func Test一覧は稼働中とアーカイブ済みを解析前の除外対象にする(t *testing.T) {
 	p := &filteredListProvider{}
-	s := withLive(t, time.Hour, p, "live")
+	s := withLive(t, p, "live")
 	s.Archive = listArchive{}
 	got, err := s.List(context.Background())
 	if err != nil || len(got) != 2 {
@@ -148,6 +148,44 @@ func Test一覧は稼働中とアーカイブ済みを解析前の除外対象�
 	}
 	if len(p.excluded) != 2 || !p.excluded["live"] || !p.excluded["archived"] {
 		t.Fatalf("excluded=%v", p.excluded)
+	}
+}
+
+func Test一覧は常駐の実行も解析前の除外対象にする(t *testing.T) {
+	p := &filteredListProvider{}
+	s := New(p)
+	s.Hidden = func(context.Context) map[string]bool {
+		return map[string]bool{"claude:run": true, "codex:other-run": true}
+	}
+	if _, err := s.List(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.excluded) != 1 || !p.excluded["run"] {
+		t.Fatalf("excluded=%v", p.excluded)
+	}
+}
+
+// oldSessionsProvider reports what Recent was asked for and returns one
+// session that was last updated long ago.
+type oldSessionsProvider struct {
+	stubProvider
+	since *time.Time
+}
+
+func (p oldSessionsProvider) Recent(_ context.Context, since time.Time) ([]providers.Summary, error) {
+	*p.since = since
+	return []providers.Summary{{NativeID: "old", UpdatedAt: time.Now().Add(-400 * 24 * time.Hour)}}, nil
+}
+
+func Test一覧はアーカイブしていないセッションを古くても出す(t *testing.T) {
+	since := time.Now()
+	s := New(oldSessionsProvider{since: &since})
+	got, err := s.List(context.Background())
+	if err != nil || len(got) != 1 || got[0].ID != "claude:old" {
+		t.Fatalf("got=%v err=%v", got, err)
+	}
+	if !since.IsZero() {
+		t.Fatalf("since = %v, want no lower bound", since)
 	}
 }
 
@@ -173,7 +211,7 @@ func (p *blockingProvider) Recent(context.Context, time.Time) ([]providers.Summa
 
 func Test一覧は稼働中セッションの要約と最近のセッション取得を並行して行う(t *testing.T) {
 	p := &blockingProvider{started: make(chan string, 3), release: make(chan struct{})}
-	s := withLive(t, time.Hour, p, "a", "b")
+	s := withLive(t, p, "a", "b")
 	type result struct {
 		list []model.Session
 		err  error
@@ -199,7 +237,7 @@ func Test一覧は稼働中セッションの要約と最近のセッション�
 }
 
 func Test止まった直接管理のセッションも一覧に出て送信できる(t *testing.T) {
-	s := withLive(t, time.Hour, stubProvider{}, "s1")
+	s := withLive(t, stubProvider{}, "s1")
 	ctx := context.Background()
 	if err := s.Direct.Stop(ctx, "claude:s1"); err != nil {
 		t.Fatal(err)

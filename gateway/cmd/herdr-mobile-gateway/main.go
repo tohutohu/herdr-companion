@@ -184,7 +184,7 @@ func serve(args []string) error {
 	}
 	codexProvider.SetCacheBytes(cfg.HistoryCacheMB << 20)
 	go codexProvider.Run(ctx)
-	svc := sessions.New(time.Duration(cfg.OfflineSessionDays)*24*time.Hour, claudeProvider, codexProvider, dshProvider)
+	svc := sessions.New(claudeProvider, codexProvider, dshProvider)
 	archived, err := archive.Open(filepath.Join(config.StateDir(), "archive.json"))
 	if err != nil {
 		return err

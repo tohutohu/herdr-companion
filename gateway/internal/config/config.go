@@ -66,7 +66,8 @@ type Config struct {
 	UploadDir         string `json:"uploadDir,omitempty"`
 	// Directories under which the app may browse, create folders and start sessions.
 	WorkspaceRoots []string `json:"workspaceRoots,omitempty"`
-	// Sessions the gateway does not run are listed as offline when updated within this window.
+	// A session the gateway ran is forgotten by the runtime after this many idle days and is
+	// then listed as offline. Offline sessions stay listed until they are archived.
 	OfflineSessionDays int `json:"offlineSessionDays,omitempty"`
 	// Command that reports subscription limits (CodexBar's CLI). "off" disables it.
 	UsageCommand string `json:"usageCommand,omitempty"`

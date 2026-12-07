@@ -104,6 +104,39 @@ func Test除外された履歴は解析しない(t *testing.T) {
 	}
 }
 
+func Test最近の履歴は件数や古さで打ち切らず新しい順に返す(t *testing.T) {
+	dir := t.TempDir()
+	project := filepath.Join(dir, "projects", "test")
+	if err := os.MkdirAll(project, 0700); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(filepath.Join(testdata, "normal.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = 45 // more than the 30 that used to be the limit
+	base := time.Now().Add(-400 * 24 * time.Hour)
+	for i := range n {
+		path := filepath.Join(project, fmt.Sprintf("session-%02d.jsonl", i))
+		if err := os.WriteFile(path, src, 0600); err != nil {
+			t.Fatal(err)
+		}
+		// session-00 is the newest; all of them are over a year old.
+		mod := base.Add(-time.Duration(i) * time.Hour)
+		if err := os.Chtimes(path, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := New(dir, deadletter.Nop{})
+	got, err := p.RecentExcluding(context.Background(), time.Time{}, map[string]bool{"session-03": true})
+	if err != nil || len(got) != n-1 {
+		t.Fatalf("len=%d err=%v", len(got), err)
+	}
+	if got[0].NativeID != "session-00" || got[3].NativeID != "session-04" || got[n-2].NativeID != "session-44" {
+		t.Fatalf("order: first=%s fourth=%s last=%s", got[0].NativeID, got[3].NativeID, got[n-2].NativeID)
+	}
+}
+
 func Test要約キャッシュは並行アクセスと上限に対応する(t *testing.T) {
 	p := New(t.TempDir(), deadletter.Nop{})
 	var wg sync.WaitGroup
