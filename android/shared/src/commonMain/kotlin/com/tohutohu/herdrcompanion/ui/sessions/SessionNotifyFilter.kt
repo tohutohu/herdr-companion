@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.tohutohu.herdrcompanion.data.api.NotifyLevel
+import com.tohutohu.herdrcompanion.data.api.Status
 import com.tohutohu.herdrcompanion.model.SessionUiModel
 
 /** Which sessions the list shows, by whether they notify. */
@@ -32,15 +33,24 @@ enum class SessionNotifyFilter(val label: String) {
     }
 }
 
+/** The states an "attention" level still notifies about: questions, approvals and failures. */
+private val ATTENTION_STATUSES = setOf(Status.WAITING_INPUT, Status.WAITING_APPROVAL, Status.FAILED)
+
 /**
- * Whether the session can notify at all: its project's level is not "off".
- * A session outside any project, and one limited to "attention", still does.
+ * Whether the "notifying" filter shows the session, by the level in effect
+ * (its own, else its project's): always for "all", never for "off", and for
+ * "attention" only while the session needs the user.
  */
-val SessionUiModel.notificationsOn: Boolean get() = projectNotify != NotifyLevel.OFF
+val SessionUiModel.shownAsNotifying: Boolean
+    get() = when (notifyLevel) {
+        NotifyLevel.OFF -> false
+        NotifyLevel.ATTENTION -> status in ATTENTION_STATUSES
+        else -> true
+    }
 
 fun List<SessionListItemUiState>.filterNotify(filter: SessionNotifyFilter): List<SessionListItemUiState> = when (filter) {
     SessionNotifyFilter.ALL -> this
-    SessionNotifyFilter.NOTIFYING -> filter { it.session.notificationsOn }
+    SessionNotifyFilter.NOTIFYING -> filter { it.session.shownAsNotifying }
 }
 
 /** The filter button of the session list; tinted while a filter narrows the list. */

@@ -29,14 +29,44 @@ class SessionSearchTest {
         assertEquals(listOf("claude-1"), listOf(waiting, other).filterSessionSearch("レビュー").map { it.session.id })
     }
 
-    @Test
-    fun `通知オンのみでは通知がオフのプロジェクトのセッションを除く`() {
-        fun notify(id: String, level: String?) = row(id = id, project = "p", model = "m", provider = "claude")
-            .let { it.copy(session = it.session.copy(projectNotify = level)) }
-        val rows = listOf(notify("none", null), notify("attention", "attention"), notify("off", "off"))
+    private fun notifying(id: String, project: String?, own: String? = null, status: String = "running") =
+        row(id = id, project = "p", model = "m", provider = "claude")
+            .let { it.copy(session = it.session.copy(projectNotify = project, notify = own, status = status)) }
 
-        assertEquals(listOf("none", "attention"), rows.filterNotify(SessionNotifyFilter.NOTIFYING).map { it.session.id })
+    private fun List<SessionListItemUiState>.shownIds() = filterNotify(SessionNotifyFilter.NOTIFYING).map { it.session.id }
+
+    @Test
+    fun `通知オンのみでは通知がオフと要対応のみのセッションを除く`() {
+        val rows = listOf(notifying("none", null), notifying("attention", "attention"), notifying("off", "off"))
+
+        assertEquals(listOf("none"), rows.shownIds())
         assertEquals(3, rows.filterNotify(SessionNotifyFilter.ALL).size)
+    }
+
+    @Test
+    fun `要対応のみのセッションは要対応の状態のあいだだけ通知オンのみに出る`() {
+        val rows = listOf("waiting_input", "waiting_approval", "failed", "completed", "idle", "running")
+            .map { notifying(it, "attention", status = it) }
+
+        assertEquals(listOf("waiting_input", "waiting_approval", "failed"), rows.shownIds())
+    }
+
+    @Test
+    fun `通知がオフのセッションは要対応の状態でも通知オンのみに出ない`() {
+        assertTrue(listOf(notifying("off", "off", status = "waiting_input")).shownIds().isEmpty())
+    }
+
+    @Test
+    fun `セッション自身の通知設定がプロジェクトの設定より優先される`() {
+        val rows = listOf(
+            notifying("own-all-in-off", "off", own = "all"),
+            notifying("own-all-in-attention", "attention", own = "all"),
+            notifying("own-off", null, own = "off"),
+            notifying("own-attention-in-off", "off", own = "attention"),
+            notifying("own-attention-waiting", "off", own = "attention", status = "waiting_approval"),
+        )
+
+        assertEquals(listOf("own-all-in-off", "own-all-in-attention", "own-attention-waiting"), rows.shownIds())
     }
 
     @Test
