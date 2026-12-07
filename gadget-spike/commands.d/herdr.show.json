@@ -1,5 +1,5 @@
 {
-  "description": "Show one session: status, the pending question or approval with its options, and the agent's last report.",
+  "description": "Show one session: status, the pending question or approval with its options, the agent's last report, and \"background\": the work it left running (subagents, shell commands). A completed session that has it is not finished yet: it starts a new turn by itself when that work ends.",
   "exec": [
     "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
     "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",

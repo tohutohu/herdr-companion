@@ -176,7 +176,17 @@ def fit(value: dict) -> dict:
 def summary(session: dict) -> dict:
     keys = ("id", "short", "provider", "project", "title", "cwd", "status", "archived", "updatedAt", "model", "effort",
             "mode", "pendingModel", "pendingEffort", "settingsApply")
-    return {key: session[key] for key in keys if key in session}
+    row = {key: session[key] for key in keys if key in session}
+    if session.get("background"):
+        # status とは別に、裏で動かし続けている作業(サブエージェントやコマンド)。終わると次のターンが自動で始まる。
+        row["background"] = [{"kind": task.get("kind", "other"), "description": background_text(task, 200),
+                              **({"startedAt": task["startedAt"]} if task.get("startedAt") else {})}
+                             for task in session["background"]]
+    return row
+
+
+def background_text(task: dict, limit: int) -> str:
+    return clip(one_line(task.get("description") or ""), limit)
 
 
 # --- 即時系 -----------------------------------------------------------------
@@ -436,6 +446,12 @@ def claim(session: str, token: str, keep: bool = False) -> dict | None:
         return record
 
 
+def hold(session: str, token: str) -> dict | None:
+    """通知してよいかを確かめるだけで、登録は残す。"""
+    with registry():
+        return load_record(session, token)
+
+
 def forget(session: str) -> None:
     with registry():
         record_path(session).unlink(missing_ok=True)
@@ -473,19 +489,28 @@ def until(session: str, states: str, timeout_s: int) -> dict | None:
         raise CommandError("hc until returned unexpected output") from None
 
 
-def wait_for_stop(session: str, token: str, events: str, answered: str | None = None) -> dict | None:
-    """通知すべき状態になったセッション(short つき)。登録が無効になったら None。"""
+def wait_for_stop(session: str, token: str, events: str, answered: str | None = None,
+                  behind: bool = False) -> dict | None:
+    """通知すべき状態になったセッション(short つき)。登録が無効になったら None。
+
+    behind は、完了を知らせたときに裏の作業が残っていたこと。それが終わるまで待ってから、もう一度見る。
+    """
     states, wanted = EVENTS[events]
     started = time.time()
     deadline = started + WATCH_LIMIT_S
     # 回答はターンの途中なので、始まりを待たない。古い質問待ちは answered で見分ける。
-    missing, turn_seen = 0, answered is not None
+    missing, turn_seen = 0, answered is not None or behind
     while load_record(session, token) is not None:
         if time.time() > deadline:
             log.warning("%s: giving up after %d days", session, WATCH_LIMIT_S // 86400)
             claim(session, token)
             return None
         try:
+            if behind:
+                # 裏の作業が終わると次のターンが自動で始まる。hc の settled は、そのターンの終わりまで待つ。
+                if until(session, "settled", UNTIL_TIMEOUT_S) is None:
+                    continue
+                behind = False
             if not turn_seen:
                 # 送った直後は、前のターンの「完了」や「失敗」がまだ見えていることがある。
                 until(session, "running,needs-you", TURN_START_S)
@@ -518,12 +543,23 @@ def wait_for_stop(session: str, token: str, events: str, answered: str | None = 
     return None
 
 
-def notification(session: str, state: dict) -> str:
+def running_behind(state: dict) -> list:
+    """止まったセッションが裏で動かし続けている作業。プロセスが無ければ、作業も残っていない。"""
+    return (state.get("background") or []) if state["status"] in FINISHED and state["status"] != "offline" else []
+
+
+def notification(session: str, state: dict, after_background: bool = False) -> str:
     short = state.get("short") or session.split(":")[-1][:8]
     title = clip(one_line(state.get("title") or "無題"), 60)
     project = clip(one_line(state.get("project") or "不明"), 60)
-    return (f"[Herdr] {LABELS[state['status']]} / プロジェクト: {project} / "
+    text = (f"[Herdr] {LABELS[state['status']]} / プロジェクト: {project} / "
             f"セッション: {short}「{title}」 / 状態: {state['status']}")
+    tasks = running_behind(state)
+    if tasks:
+        names = [f"{task.get('kind', 'other')}: {background_text(task, 40) or '説明なし'}" for task in tasks[:3]]
+        more = f" ほか{len(tasks) - 3}件" if len(tasks) > 3 else ""
+        return f"{text} / 裏で{len(tasks)}件実行中({', '.join(names)}{more})。終わったらもう一度知らせます"
+    return text + (" / 裏の作業も終了" if after_background else "")
 
 
 # 送信前に断られたと分かるものだけ。それ以外は届いた可能性があるので、二重通知を避けて送り直さない。
@@ -561,13 +597,25 @@ def watch(session: str, token: str) -> int:
     if record is None:
         return 0
     log.info("%s: watching for %s, chat %s", session, record["events"], record["chat"])
-    state = wait_for_stop(session, token, record["events"], record.get("answered"))
-    if state is None or claim(session, token, keep=state["status"] not in FINISHED) is None:
-        return 0
-    if deliver(notification(session, state), record["chat"]):
-        log.info("%s: notified chat %s of %s", session, record["chat"], state["status"])
-        return 0
-    return 1
+    answered, behind = record.get("answered"), False
+    while True:
+        state = wait_for_stop(session, token, record["events"], answered, behind)
+        if state is None:
+            return 0
+        message = notification(session, state, after_background=behind)
+        behind = bool(running_behind(state))
+        # 裏の作業が残っていれば登録を持ち続け、それが終わった後にもう一度知らせる。
+        if (hold(session, token) if behind else claim(session, token, keep=state["status"] not in FINISHED)) is None:
+            return 0
+        if not deliver(message, record["chat"]):
+            if behind:
+                claim(session, token)
+            return 1
+        log.info("%s: notified chat %s of %s%s", session, record["chat"], state["status"],
+                 f", {len(running_behind(state))} in background" if behind else "")
+        if not behind:
+            return 0
+        answered = None
 
 
 COMMANDS = {"list": cmd_list, "show": cmd_show, "read": cmd_read, "answer": cmd_answer,

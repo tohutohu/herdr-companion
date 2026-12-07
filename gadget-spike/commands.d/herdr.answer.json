@@ -26,7 +26,7 @@
     },
     "notify_events": {
       "type": "string",
-      "description": "\"stopped\" (next question, approval, completion or failure) or \"done_only\" (only completion or failure). Left out: as before."
+      "description": "\"stopped\" (next question, approval, completion or failure) or \"done_only\" (only completion or failure). Left out: as before. If the session completes while background work (subagents, shell commands) is still running, the report says so and one more report follows when that work and the turn it starts are over."
     }
   },
   "timeout_ms": 200000

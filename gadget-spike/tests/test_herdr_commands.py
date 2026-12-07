@@ -4,6 +4,7 @@
 代役にするのは hc と、通知を受け取るランチャーのソケットだけ。
 """
 import dataclasses
+import fcntl
 import json
 import os
 import shutil
@@ -77,7 +78,9 @@ class Mac:
 
     def scenario(self, **replies):
         defaults = {"start": [{"out": {"sessionId": ID}}], "send": [{"out": {"ok": True, "session": ID}}]}
-        (self.home / "scenario.json").write_text(json.dumps({**defaults, **replies}))
+        with open(self.home / "hc.lock", "w") as lock:  # 動いているウォッチャーの hc と書き込みが重ならないように
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            (self.home / "scenario.json").write_text(json.dumps({**defaults, **replies}))
 
     def invoke(self, name, **params):
         _, [result] = invoke_over_session(herdr_gadget.build_service(), [(name, params)])
@@ -277,7 +280,49 @@ def test_通知先のないoriginは何も送らずエラーにする(mac):
     assert mac.calls() == []
 
 
+BACKGROUND = [{"id": "t1", "kind": "agent", "description": "テストを\n実行", "startedAt": "2026-12-07T01:00:00Z"},
+              {"id": "t2", "kind": "shell", "description": "npm run dev", "startedAt": "2026-12-07T01:01:00Z"}]
+
+
+def test_listとshowは裏で動いている作業を返す(mac):
+    mac.scenario(ls=[{"out": {"sessions": [session("completed", background=BACKGROUND), session("idle")]}}],
+                 show=[shown("completed", background=BACKGROUND)])
+    tasks = [{"kind": "agent", "description": "テストを 実行", "startedAt": "2026-12-07T01:00:00Z"},
+             {"kind": "shell", "description": "npm run dev", "startedAt": "2026-12-07T01:01:00Z"}]
+    busy, quiet = mac.invoke("herdr.list")["payload"]["sessions"]
+    assert busy["background"] == tasks and "background" not in quiet
+    assert mac.invoke("herdr.show", session="aaaaaaaa")["payload"]["session"]["background"] == tasks
+
+
 # --- ウォッチャー ---
+
+def test_裏の作業を残して完了したらそう知らせ終わった後にもう一度知らせる(mac):
+    mac.listen()
+    mac.scenario(until=[reached("running"), reached("completed"), TIMED_OUT, reached("completed"), reached("completed")],
+                 show=[shown("completed", background=BACKGROUND), shown("completed")])
+    mac.invoke("herdr.send", session=ID, prompt="x", notify_chat_id=CHAT)
+    mac.settle()
+    head = "[Herdr] 完了 / プロジェクト: demo / セッション: aaaaaaaa「テストの修正」 / 状態: completed"
+    assert [m["message"] for m in mac.messages] == [
+        head + " / 裏で2件実行中(agent: テストを 実行, shell: npm run dev)。終わったらもう一度知らせます",
+        head + " / 裏の作業も終了"]
+    assert [c["argv"][3] for c in mac.calls("until")] == ["running,needs-you", "stopped", "settled", "settled", "stopped"]
+    assert list((mac.root / "run/watch").glob("*.json")) == []
+
+
+def test_裏の作業を待つ間に別の指示が来たら新しい通知先にだけ知らせる(mac):
+    mac.listen()
+    mac.scenario(until=[reached("completed"), reached("completed"), {**TIMED_OUT, "sleep": 0.3}],
+                 show=[shown("completed", background=BACKGROUND)])
+    mac.invoke("herdr.send", session=ID, prompt="x", notify_chat_id=CHAT)
+    mac.wait(lambda: len(mac.messages) == 1)
+    mac.invoke("herdr.send", session=ID, prompt="y", notify="new_chat")
+    mac.wait(lambda: len(mac.watchers()) == 1)  # 前のウォッチャーは、登録が置き換わったので終わる
+    mac.scenario(until=[reached("completed")], show=[shown("completed")])
+    mac.settle()
+    assert [m["session_id"] == CHAT for m in mac.messages] == [True, False]
+    assert not mac.messages[1]["message"].endswith("裏の作業も終了")
+
 
 @pytest.mark.parametrize("status,label", [("completed", "完了"), ("idle", "完了"), ("failed", "失敗"),
                                           ("waiting_input", "質問待ち"), ("waiting_approval", "承認待ち")])

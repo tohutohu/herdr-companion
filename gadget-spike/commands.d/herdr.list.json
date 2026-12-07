@@ -1,5 +1,5 @@
 {
-  "description": "List the coding-agent sessions on this Mac with their status.",
+  "description": "List the coding-agent sessions on this Mac with their status. \"background\" lists work a session left running behind its status (subagents, shell commands); a completed session that has it will start a new turn by itself when that work ends.",
   "exec": [
     "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/venv/bin/python",
     "/Users/to-hutohu/workspace/herdr-android-client/gadget-spike/herdr_commands.py",
