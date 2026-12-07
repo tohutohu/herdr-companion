@@ -12,6 +12,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.test.core.app.ActivityScenario
@@ -20,6 +21,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.tohutohu.herdrcompanion.test.DeviceTestActivity
 import com.tohutohu.herdrcompanion.ui.files.ZoomableImage
 import java.io.ByteArrayOutputStream
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -59,6 +61,7 @@ class DeviceZoomableImageTest {
             shot.getPixel(redCentre.x.toInt(), redCentre.y.toInt()) == RED
         }
         assertEquals(GREEN, pixel(greenCentre))
+        screenshot("zoom-1-fitted")
 
         image.performTouchInput {
             val spread = Offset(30f, 0f)
@@ -68,15 +71,26 @@ class DeviceZoomableImageTest {
         // The red quadrant grew around the fingers and now covers where green was.
         assertEquals(RED, pixel(redCentre))
         assertEquals(RED, pixel(greenCentre))
+        screenshot("zoom-2-pinched")
 
         image.performTouchInput { doubleClick(redCentre) }
         rule.waitForIdle()
         assertEquals(GREEN, pixel(greenCentre))
+        screenshot("zoom-3-double-tap-reset")
+        screenshot("zoom-1-fitted")
 
         image.performTouchInput { doubleClick(redCentre) }
         rule.waitForIdle()
         assertEquals(RED, pixel(redCentre))
         assertEquals(RED, pixel(greenCentre))
+        screenshot("zoom-4-double-tap-zoom")
+    }
+
+    private fun screenshot(name: String) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val output = File(context.getExternalFilesDir(null), "device-test-screenshots/$name.png")
+        output.parentFile!!.mkdirs()
+        output.outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     /** A 200px PNG: red, green / blue, yellow. */
