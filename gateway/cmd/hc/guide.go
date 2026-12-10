@@ -21,6 +21,9 @@ WORKFLOW 1 — delegate a task and collect the result
   hc until ID --timeout 9m          returns when it asks something, is done or fails
   hc read ID                        what it said (only what is new to you)
   One step for short tasks:  hc send ID "..." --wait --timeout 9m
+  Long tasks, without waiting:  hc send ID "..." --notify, then end your turn. The Gateway
+  sends you "[hc] 完了: <id> … 状態: …" (or 失敗 / 質問待ち / 承認待ち) when it stops;
+  then hc read ID. --notify works on hc start and hc answer too.
 
 WORKFLOW 2 — start new work
   hc fav                     the user's favorite project folders, to pick the folder from

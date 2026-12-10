@@ -19,7 +19,7 @@
 |---|---|
 | 見る | `ls` `search` `show` `read` `export` `files` `link` |
 | 待つ | `until` `wait` `changes` |
-| 操作 | `send` `answer` `start` `archive` `resume` |
+| 操作 | `send` `answer` `start` `archive` `resume`（`--notify` で終わったら知らせる） |
 | 設定 | `model` `effort` `mode` `interrupt` |
 | メモ | `note`（`ls` `show` `add` `edit` `rm` `clear`） |
 | プロジェクト | `fav`（`ls` `add` `rm` `mv`） |
@@ -35,6 +35,31 @@
 - `hc mode ID [MODE]` は巡回、または直接指定。`hc interrupt ID` は実行中のターンだけを止める。
 - `hc resume ID` は停止中（offline）・アーカイブ済みのセッションを、どこで始めたものでも同じ ID のまま新しいプロセスで再開する。Gateway が一覧で動作中と出すセッションはプロセスが止まっていても `hc send` だけで再開する。
 - `hc answer` で答えられない要求（`not supported here`）は、`hc interrupt` でターンを止めて次の指示を送る。
+
+### 終わったら知らせる
+
+`hc start` / `send` / `answer` に `--notify` を付けると、そのセッションが止まったときに、Gateway が呼び出し元（hc を実行したセッション）へ
+メッセージを送る。呼び出し元のエージェントは `--wait` や `hc until` で待たずにターンを終えてよい。
+
+```bash
+hc start --cwd app --notify "パーサーを書き直して"
+hc send a9b7 --notify "全テストを流して直して"
+hc send a9b7 --notify=done "…"     # 完了・失敗だけ（質問待ち・承認待ちは知らせない）
+```
+
+届くメッセージ（エージェントの報告は含めない。続きは `hc read ID`）:
+
+```
+[hc] 完了: claude:d708c44f-…「接続テスト」(herdr-android-client) 状態: completed
+```
+
+- 見出しは `完了` / `失敗` / `質問待ち` / `承認待ち`。質問待ち・承認待ちには `hc show ID` を、失敗にはエラーを添える。
+- 呼び出し元は `HC_SESSION_ID` / `CLAUDE_CODE_SESSION_ID` / `CODEX_THREAD_ID` で決まり、Gateway で動くセッションでなければならない。
+  セッションの外から使ったとき、対応前の Gateway のとき、登録を拒否されたときは何も送らずに終了コード 1。
+- 指示を送る前に登録するので、前のターンの終わりを拾わない。送信に失敗したら登録を消す。
+- 質問待ちを知らせた後も登録は残り、`hc answer`（`--notify` なしでも）の後のターンの終わりも知らせる。同じセッションに新しく `--notify` を付けると置き換わる。
+- 裏の作業を残して完了したら、その件数を添えて知らせ、裏の作業が終わったら `[hc] 裏の作業も終了` をもう一度送る。
+- `hc interrupt` / `hc archive` で登録は消える。Gateway 側の仕様は [api.md](api.md#停止の通知)。
 
 ### メモ（`hc note`）
 

@@ -484,20 +484,27 @@ USE WHEN
   prompt is queued until its current turn ends.
 
 USAGE
-  hc send ID TEXT... [--file F]... [--wait [--timeout 110s]]
+  hc send ID TEXT... [--file F]... [--notify[=done]] [--wait [--timeout 110s]]
   hc send ID - < prompt.md            read the prompt from stdin (for long or quoted text)
 
 FLAGS
   --file F     attach a local file (repeatable; uploaded, so it may be on another machine)
+  --notify     when that session stops, the Gateway sends YOUR session a message with its
+               id and state ("[hc] 完了: claude:<id>「title」(project) 状態: completed"), so
+               you can end your turn instead of waiting. Also reports a question or approval
+               it waits on, and background work it left (a second message when that ends).
+               --notify=done: only a finished or failed turn. Needs hc to run in a session.
   --wait       wait until that turn ends, then print what the agent said (like hc read)
   --timeout D  how long --wait waits (default 110s)
 
 OUTPUT
   "sent to ID" and how to follow up (hc until ID, then hc read ID).
+  With --notify, a "notify: …" line. Nothing is sent when it cannot be registered.
   Refuses to send to your own session.
 
 EXAMPLES
   hc send a9b7 "run the tests and fix failures" --wait --timeout 9m
+  hc send a9b7 "run the full test suite" --notify      then end your turn; you are told
   hc send a9b7 - <<'EOF'
   multi-line prompt
   EOF
@@ -512,7 +519,7 @@ USE WHEN
   The exact command is printed under it as "answer: …".
 
 USAGE
-  hc answer ID ANSWER... [--ia IA] [--wait [--timeout 110s]]
+  hc answer ID ANSWER... [--ia IA] [--notify[=done]] [--wait [--timeout 110s]]
 
 ANSWERS
   approvals        approve | approve_session | deny  (also: yes, y, no, n, always)
@@ -523,6 +530,8 @@ ANSWERS
 
 FLAGS
   --ia IA      which pending interaction (id prefix) when there are several
+  --notify     as in hc send. Without it, an earlier --notify on the session still holds:
+               after reporting a question it goes on to report the turn's end
   --wait       wait until the turn ends and print what the agent said
   --timeout D  how long --wait waits (default 110s)
 
@@ -540,8 +549,8 @@ USE WHEN
 
 USAGE
   hc start --cwd DIR [--provider claude] [--model M] [--effort E] [--mode M]
-           [--worktree] [--no-trust] [--translation] [--file F]... [--wait [--timeout 110s]]
-           PROMPT... | -
+           [--worktree] [--no-trust] [--translation] [--file F]... [--notify[=done]]
+           [--wait [--timeout 110s]] PROMPT... | -
 
 FLAGS
   --cwd DIR      working directory on the Gateway's Mac (default: current directory; required
@@ -556,6 +565,8 @@ FLAGS
   --translation  translation mode: the Gateway translates prompts into English and shows
                  the agent's English replies in Japanese (the app's translation must be set up)
   --file F       attach a local file to the first prompt (repeatable)
+  --notify       when the new session stops, the Gateway sends your session a message with
+                 its id and state (see hc help send); --notify=done: only its end
   --wait         wait for the first turn to end and print what the agent said
   --timeout D    how long --wait waits (default 110s)
 
@@ -565,6 +576,7 @@ OUTPUT
 EXAMPLES
   hc start --cwd ~/workspace/app "fix the login bug" --wait --timeout 9m
   hc start --cwd ~/workspace/app --worktree --mode plan - < task.md
+  hc start --cwd ~/workspace/app --notify "refactor the parser"    told when it stops
   hc start --cwd herdr-android-client "update the docs"     a favorite (hc fav)
 
 SEE ALSO

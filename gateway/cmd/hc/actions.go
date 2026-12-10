@@ -93,6 +93,7 @@ func (a *app) cmdSend(args []string) error {
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	var files stringList
 	fs.Var(&files, "file", "attach a local file (repeatable)")
+	notify := addNotifyFlag(fs)
 	wf := addWaitFlags(fs)
 	pos, err := parseFlags(fs, args)
 	if err != nil {
@@ -124,11 +125,22 @@ func (a *app) cmdSend(args []string) error {
 	if len(uploads) > 0 {
 		body["uploads"] = uploads
 	}
+	cb, err := a.registerCallback(ctx, s.ID, notify)
+	if err != nil {
+		return err
+	}
 	if err := a.client.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(s.ID)+"/messages", body, nil); err != nil {
+		if cb != nil {
+			a.dropCallback(ctx, s.ID)
+		}
 		return err
 	}
 	if a.json && !*wf.wait {
-		return a.printJSON(map[string]any{"ok": true, "session": s.ID})
+		out := map[string]any{"ok": true, "session": s.ID}
+		if cb != nil {
+			out["callback"] = cb
+		}
+		return a.printJSON(out)
 	}
 	if !a.json {
 		note := ""
@@ -136,6 +148,7 @@ func (a *app) cmdSend(args []string) error {
 			note = " (agent is busy; it is queued until the current turn ends)"
 		}
 		fmt.Fprintf(a.out, "sent to %s%s\n", pos[0], note)
+		a.printCallback(cb)
 	}
 	return a.afterAct(ctx, pos[0], s.ID, s.UpdatedAt, wf)
 }
@@ -143,6 +156,7 @@ func (a *app) cmdSend(args []string) error {
 func (a *app) cmdAnswer(args []string) error {
 	fs := flag.NewFlagSet("answer", flag.ContinueOnError)
 	iaID := fs.String("ia", "", "which pending interaction (id prefix), when there are several")
+	notify := addNotifyFlag(fs)
 	wf := addWaitFlags(fs)
 	pos, err := parseFlags(fs, args)
 	if err != nil {
@@ -171,14 +185,29 @@ func (a *app) cmdAnswer(args []string) error {
 	if err != nil {
 		return err
 	}
+	if a.isSelf(s) && notify.events != "" {
+		return fmt.Errorf("%s is this session itself; --notify cannot tell a session about itself", pos[0])
+	}
+	cb, err := a.registerCallback(ctx, s.ID, notify)
+	if err != nil {
+		return err
+	}
 	if err := a.client.do(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(s.ID)+"/respond", res, nil); err != nil {
+		if cb != nil {
+			a.dropCallback(ctx, s.ID)
+		}
 		return err
 	}
 	if a.json && !*wf.wait {
-		return a.printJSON(map[string]any{"ok": true, "response": res})
+		out := map[string]any{"ok": true, "response": res}
+		if cb != nil {
+			out["callback"] = cb
+		}
+		return a.printJSON(out)
 	}
 	if !a.json {
 		fmt.Fprintf(a.out, "answered %s: %s\n", pos[0], summary)
+		a.printCallback(cb)
 	}
 	return a.afterAct(ctx, pos[0], s.ID, s.UpdatedAt, wf)
 }
@@ -329,6 +358,8 @@ type startResult struct {
 	LaunchID      string `json:"launchId,omitempty"`
 	Warning       string `json:"warning,omitempty"`
 	TrustRequired bool   `json:"trustRequired,omitempty"`
+	// Callback is the Gateway's registration for --notify.
+	Callback map[string]string `json:"callback,omitempty"`
 }
 
 func (a *app) cmdStart(args []string) error {
@@ -343,6 +374,7 @@ func (a *app) cmdStart(args []string) error {
 	translation := fs.Bool("translation", false, "translation mode: translate prompts to English and replies to Japanese")
 	var files stringList
 	fs.Var(&files, "file", "attach a local file to the first prompt (repeatable)")
+	notify := addNotifyFlag(fs)
 	wf := addWaitFlags(fs)
 	pos, err := parseFlags(fs, args)
 	if err != nil {
@@ -353,6 +385,10 @@ func (a *app) cmdStart(args []string) error {
 		return err
 	}
 	ctx := context.Background()
+	callback, err := a.callbackBody(ctx, notify)
+	if err != nil {
+		return err
+	}
 	dir, err := a.resolveCwd(ctx, *cwd)
 	if err != nil {
 		return err
@@ -380,6 +416,9 @@ func (a *app) cmdStart(args []string) error {
 	if *translation {
 		body["translation"] = true
 	}
+	if callback != nil {
+		body["callback"] = callback
+	}
 	var res startResult
 	if err := a.client.do(ctx, http.MethodPost, "/v1/sessions", body, &res); err != nil {
 		return err
@@ -396,6 +435,7 @@ func (a *app) cmdStart(args []string) error {
 		if res.Warning != "" {
 			fmt.Fprintf(a.out, "warning: %s\n", res.Warning)
 		}
+		a.printCallback(res.Callback)
 		if res.TrustRequired {
 			fmt.Fprintln(a.out, "not started: the agent was never trusted in this folder; run again without --no-trust to trust it")
 		}

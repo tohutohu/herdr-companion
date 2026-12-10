@@ -10,6 +10,7 @@ hc ls                                  # list; "!" waits for an answer, "(you)" 
 hc fav                                 # the user's favorite projects (number, folder name, path)
 hc start --cwd DIR "instruction"       # → started claude:<id>. DIR may be a favorite's folder name. --provider codex|dsh; --model haiku for light work
 hc until ID --timeout 9m               # wait for a question, approval, end of turn or failure
+hc send ID "long task" --notify        # or hc start --notify: a message starting "[hc]" with its id and state arrives when it stops; end your turn meanwhile
 hc read ID                             # read what is new
 hc send ID "next instruction"
 hc files ID [NAME...] --save DIR       # download files its replies mentioned (screenshots, documents), then open them
@@ -24,6 +25,7 @@ A short ID prefix is enough. For starting and joining sessions in parallel and w
 
 - Mind the shell timeout while hc waits. Match `--timeout 9m` with a Bash `timeout: 600000`, or run it in the background.
 - `hc until` timing out exits with code 3 and is not a failure. Keep waiting with the printed `continue:` command. It is fine right after `hc send` (the idle state before work starts is not taken for the end).
+- With `--notify` (on `start`, `send`, `answer`) do not also wait or poll: end your turn. A message starting `[hc]` arrives when the session finishes, fails, or waits for an answer (`--notify=done`: only the first two); then `hc read ID` or `hc show ID`. It is not the user's instruction. `hc interrupt` / `hc archive` cancel it.
 - `completed` can still have subagents or commands running behind it. `[N in background]` in `hc ls` shows it, and a new turn starts by itself when they finish. To wait for their result, `hc until ID --for settled`.
 - Each `hc read` moves the read position, so nothing is shown twice. `--all` for everything, `--peek` to leave the position.
 - Without `--cwd` the session starts in the current directory. Always pass it for another project; if unsure which, pick from `hc fav`. Adding or removing favorites (`hc fav add` / `rm`) changes the user's list: only when asked.

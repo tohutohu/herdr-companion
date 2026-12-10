@@ -41,6 +41,13 @@ type fakeGateway struct {
 	notes *notes.Store
 	// favorites, when set, serves the favorite folder endpoints.
 	favorites *favstore.Store
+	// callbacks makes the Gateway support --notify: capabilities says so and
+	// PUT/DELETE …/callback are recorded in posted as "PUT /v1/…".
+	callbacks bool
+	// callbackFails answers PUT …/callback with this status.
+	callbackFails int
+	// postFails answers POSTs to a path with this status.
+	postFails map[string]int
 }
 
 type postedRequest struct {
@@ -66,6 +73,24 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if g.favorites != nil && g.serveFavorites(w, r) {
 		return
 	}
+	if path == "/v1/capabilities" {
+		writeJSON(map[string]bool{"callbacks": g.callbacks})
+		return
+	}
+	if g.callbacks && strings.HasSuffix(path, "/callback") && (r.Method == http.MethodPut || r.Method == http.MethodDelete) {
+		var body map[string]any
+		b, _ := io.ReadAll(r.Body)
+		json.Unmarshal(b, &body)
+		g.posted = append(g.posted, postedRequest{r.Method + " " + path, body})
+		if g.callbackFails != 0 {
+			w.WriteHeader(g.callbackFails)
+			writeJSON(map[string]string{"error": "not a session this Gateway runs"})
+			return
+		}
+		target := strings.TrimSuffix(strings.TrimPrefix(path, "/v1/sessions/"), "/callback")
+		writeJSON(map[string]any{"target": target, "sessionId": body["sessionId"], "events": body["events"]})
+		return
+	}
 	if r.Method == http.MethodPost {
 		var body map[string]any
 		b, _ := io.ReadAll(r.Body)
@@ -73,6 +98,11 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.posted = append(g.posted, postedRequest{path, body})
 		if g.onPost != nil {
 			g.onPost(path, body)
+		}
+		if status := g.postFails[path]; status != 0 {
+			w.WriteHeader(status)
+			writeJSON(map[string]string{"error": "session is not live"})
+			return
 		}
 		if reply, ok := g.replies[path]; ok {
 			writeJSON(reply)
