@@ -158,7 +158,12 @@ func (s *Server) interrupt(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Forget first: the watcher must not report the interrupted turn.
+	c, had := s.forgetCallback(id)
 	if err := s.Direct.Interrupt(r.Context(), id); err != nil {
+		if had {
+			s.Callbacks.Restore(c)
+		}
 		s.fail(w, r, id, "interrupt", err)
 		return
 	}

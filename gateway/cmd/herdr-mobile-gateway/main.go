@@ -21,6 +21,7 @@ import (
 	"github.com/tohutohu/herdr-android-client/gateway/internal/agentupdate"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/api"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/archive"
+	"github.com/tohutohu/herdr-android-client/gateway/internal/callbacks"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/config"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/deadletter"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/directorycheck"
@@ -240,8 +241,15 @@ func serve(args []string) error {
 	prepareNotification := func(ctx context.Context, id string, content notifications.Content) notifications.Content {
 		return translator.Notification(ctx, id, content, direct.Translation(id))
 	}
-	watcher := &notifications.Watcher{Sessions: svc, Conversations: svc, Config: store, Sink: sink, Prepare: prepareNotification}
+	// Callbacks tell a session when another one stops (hc … --notify).
+	sessionCallbacks, err := callbacks.Open(filepath.Join(config.StateDir(), "callbacks.json"))
+	if err != nil {
+		return err
+	}
+	watcher := &notifications.Watcher{Sessions: svc, Conversations: svc, Config: store, Sink: sink, Prepare: prepareNotification,
+		Transition: sessionCallbacks.Transition}
 	watcher.Observe = func(ctx context.Context, session model.Session) {
+		sessionCallbacks.Observe(ctx, session)
 		mode := direct.Translation(session.ID)
 		if !translator.OutputEnabled(mode) || session.Status != model.StatusRunning {
 			return
@@ -321,9 +329,13 @@ func serve(args []string) error {
 			}
 		}()
 	}
+	apiServer := &api.Server{Search: searchIndex, Translation: translator, MessageDelivery: delivery, AgentUpdates: agentupdate.New(ctx, cfg.CodexBinary), Sessions: svc, Uploads: up, Config: store, Sink: sink, Launcher: launch, Archive: archived, Usage: limits, DirectoryCheck: dirCheck, Direct: direct, Resident: residents, Notes: sessionNotes, Favorites: favoriteDirs, Projects: projectOf, Listen: cfg.Listen, Events: hub, Kick: tracker.Kick,
+		Callbacks: sessionCallbacks}
+	sessionCallbacks.Deliver = apiServer.DeliverCallback
+	go sessionCallbacks.Run(ctx)
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           (&api.Server{Search: searchIndex, Translation: translator, MessageDelivery: delivery, AgentUpdates: agentupdate.New(ctx, cfg.CodexBinary), Sessions: svc, Uploads: up, Config: store, Sink: sink, Launcher: launch, Archive: archived, Usage: limits, DirectoryCheck: dirCheck, Direct: direct, Resident: residents, Notes: sessionNotes, Favorites: favoriteDirs, Projects: projectOf, Listen: cfg.Listen, Events: hub, Kick: tracker.Kick}).Handler(),
+		Handler:           apiServer.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// Event streams never end on their own; Shutdown waits for them.

@@ -54,7 +54,7 @@ func (s *Server) residentRoutes(api *http.ServeMux) {
 
 func (s *Server) capabilities(w http.ResponseWriter, r *http.Request) {
 	caps := map[string]any{"messageIdempotency": s.MessageDelivery != nil, "sessionSearch": s.Search != nil, "notes": s.Notes != nil, "favoriteDirectories": s.Favorites != nil, "events": s.Events != nil, "mentionedFiles": true, "projects": s.Favorites != nil && s.Projects != nil,
-		"sessionNotify": s.Projects != nil && s.Projects.Sessions != nil}
+		"sessionNotify": s.Projects != nil && s.Projects.Sessions != nil, "callbacks": s.Callbacks != nil}
 	if proxy := forward.DirectAddress(s.Listen, r); proxy != "" {
 		caps["localhostProxy"] = proxy
 	}

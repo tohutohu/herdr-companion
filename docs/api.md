@@ -189,6 +189,7 @@ Gateway が動かすセッションは、プロセスが無い間（Gateway の�
 | POST / DELETE | `/v1/sessions/{id}/archive` | 要 | アーカイブ／解除 |
 | POST | `/v1/sessions/archive` | 要 | 一括アーカイブ |
 | POST | `/v1/sessions/{id}/resume` | 要 | 停止中のセッションを再開 |
+| PUT / DELETE | `/v1/sessions/{id}/callback` | 要 | 止まったら別のセッションに知らせる登録／取り消し（[下記](#停止の通知)） |
 | GET | `/v1/sessions/{id}/messages/{mid}/images/{n}` | 要 | メッセージ内の画像 |
 | GET | `/v1/sessions/{id}/files/mentioned` | 要 | 会話に出たファイルの一覧（[下記](#会話に出たファイル)） |
 | GET | `/v1/sessions/{id}/images/content` | 要 | 作業フォルダの画像（原寸・縮小） |
@@ -212,7 +213,7 @@ Gateway が動かすセッションは、プロセスが無い間（Gateway の�
 | GET | `/v1/notes` | 要 | 全セッションのメモ |
 | GET / PATCH / DELETE | `/v1/notes/{noteId}` | 要 | メモ 1 件の取得／更新／削除 |
 | GET | `/v1/events` | 要 | 変化の通知と書きかけの返答（Server-Sent Events、[下記](#イベント)） |
-| GET | `/v1/capabilities` | 要 | 対応機能（常駐タスクの有無と版、セッション検索・メモ・お気に入りのフォルダ・イベントの有無） |
+| GET | `/v1/capabilities` | 要 | 対応機能（常駐タスクの有無と版、セッション検索・メモ・お気に入りのフォルダ・イベント・停止の通知の有無） |
 | * | `/v1/resident/…` | 要 | 常駐タスク（[下記](#常駐タスク)） |
 
 ## ペアリング
@@ -355,7 +356,8 @@ Gateway が動かすセッションは、プロセスが無い間（Gateway の�
   "mode": "plan",
   "trust": true,
   "worktree": false,
-  "translation": false
+  "translation": false,
+  "callback": { "sessionId": "claude:…", "events": "stopped" }
 }
 ```
 
@@ -367,6 +369,7 @@ Gateway が動かすセッションは、プロセスが無い間（Gateway の�
 | `trust` | | フォルダ信頼を代わりに承認する（信頼の記録は書かない）。`false` のとき、エージェントが一度も信頼していないフォルダ（Claude: `~/.claude.json`、Codex: `config.toml` の記録を読むだけ）なら起動せずに `trustRequired` と `launchId` を返す |
 | `translation` | | `true` はこのセッションのプロンプト英訳・日本語表示を有効にし、`false` は両方を無効にする。省略／`null` は Gateway のモード設定に従う。初回文から適用し、信頼確認・再起動・再開後も保持する。モデルは Gateway メニューから事前に起動する |
 | `worktree` | | `cwd` のリポジトリに新しい git worktree（`worktree/<名前>` ブランチ）を作り、そこで起動する。Gateway が git で作る（状態ディレクトリの `worktrees/` 配下） |
+| `callback` | | 新しいセッションが止まったら `sessionId` のセッションに知らせる（[停止の通知](#停止の通知)）。呼び出し元が Gateway で動くセッションでなければ、起動せずに `400`。登録したらレスポンスに `callback` を加える |
 
 `201`（StartResult）:
 
@@ -408,6 +411,36 @@ DELETE: アーカイブを解除し Session を返す。
 ターミナルや 1.x の Herdr のペインで始めたセッションも再開できる（そこでまだ動いていれば先に終了させる。2 つのプロセスが
 同じ履歴に書き込むため）。ボディは `{}` か省略（1.x の `trust` / `backend` は無視する）。
 `201` で StartResult（`sessionId`）。プロセスが動いていれば `409`。
+
+### 停止の通知
+
+`hc start` / `send` / `answer` の `--notify`（[cli.md](cli.md#終わったら知らせる)）が使う。セッション（対象）が止まったら、
+Gateway が別のセッション（呼び出し元）にメッセージを送る。呼び出し元のエージェントは、待たずにターンを終えられる。
+対応は `GET /v1/capabilities` の `callbacks: true` で分かる。
+
+`PUT /v1/sessions/{id}/callback`:
+
+```json
+{ "sessionId": "claude:<呼び出し元>", "events": "stopped" }
+```
+
+- `events`: `stopped`（既定）は、ターンの完了・失敗と、質問待ち・承認待ちになったときに知らせる。`done` は完了と失敗だけ。
+- `200` で `{"target", "sessionId", "events"}`。対象が Gateway で動いていない・アーカイブ済み、呼び出し元が Gateway で動くセッションでない、
+  自分自身、`events` が不正なときは `400`。
+- 対象 1 つにつき登録は 1 件で、新しい登録が前の登録を置き換える。登録の時点で終わっていたターンは知らせない（指示を送る前に登録する）。
+- 送るメッセージは、セッション ID と状態だけで、エージェントの報告は含めない:
+  ```
+  [hc] 完了: claude:<id>「タイトル」(プロジェクト) 状態: completed
+  ```
+  見出しは `完了` / `失敗` / `質問待ち` / `承認待ち`。質問待ち・承認待ちには `hc show <短いID>` を、失敗にはエラーを添える。
+- 質問待ち・承認待ちを知らせた後も登録は残り、回答の後のターンの終わりも知らせる。完了か失敗を知らせたら消える。
+- 裏の作業（`background`）を残して完了したら、`裏でN件実行中（…）。終わったらもう一度知らせます` を添える。続けて、裏の作業がなく
+  止まった状態が 5 秒続いたら `[hc] 裏の作業も終了: …` を送って消える。
+- 中断（`POST …/interrupt`）・アーカイブで登録は消え、知らせない。7 日たっても止まらない登録は捨てる。
+- 呼び出し元が停止中なら再開してから届ける。アーカイブ済みなら届けない。届かなければ 10 秒・1 分・5 分後に送り直す。
+- 登録は状態ディレクトリの `callbacks.json` に保存され、Gateway を再起動しても残る（止まっている間に終わったターンも、起動後に知らせる）。
+
+`DELETE /v1/sessions/{id}/callback`: 登録を消す。`200` で `{"removed": true|false}`。
 
 ## メモ
 
@@ -993,7 +1026,7 @@ Run と会話のメッセージには `conversation`（`kept`: 昇格できる�
 ### 対応の判別: `GET /v1/capabilities`
 
 ```json
-{"messageIdempotency": true, "sessionSearch": true, "notes": true, "favoriteDirectories": true, "events": true, "resident": {"version": 1, "providers": ["claude", "codex", "dsh"], "defaultTimezone": "Asia/Tokyo"}}
+{"messageIdempotency": true, "sessionSearch": true, "notes": true, "favoriteDirectories": true, "events": true, "callbacks": true, "resident": {"version": 1, "providers": ["claude", "codex", "dsh"], "defaultTimezone": "Asia/Tokyo"}}
 ```
 
 `resident` がない（または `/v1/capabilities` が 404 の）Gateway は常駐タスクに対応していない。アプリは 404 や通信エラーを

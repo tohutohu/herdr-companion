@@ -29,6 +29,7 @@ import (
 	"github.com/tohutohu/herdr-android-client/gateway/internal/favorites"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/files"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/forward"
+	"github.com/tohutohu/herdr-android-client/gateway/internal/callbacks"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/launcher"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/model"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/notes"
@@ -80,6 +81,9 @@ type Server struct {
 	// Kick asks for a read of the live sessions soon, after a change made
 	// through the API (events.Tracker.Kick); may be nil.
 	Kick func()
+	// Callbacks tell a session when another stops (hc … --notify); nil
+	// leaves /v1/sessions/{id}/callback out.
+	Callbacks *callbacks.Store
 }
 
 func (s *Server) Handler() http.Handler {
@@ -126,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 		api.HandleFunc("POST /v1/sessions/{id}/notify", s.setSessionNotify)
 	}
 	api.HandleFunc("POST /v1/sessions/{id}/reload", s.reloadSession)
+	s.callbackRoutes(api)
 	api.HandleFunc("GET /v1/sessions/{id}/messages/{mid}/images/{n}", s.getImage)
 	api.HandleFunc("GET /v1/sessions/{id}/images/content", s.imageContent)
 	api.HandleFunc("GET /v1/sessions/{id}/files", s.listFiles)
@@ -873,6 +878,13 @@ type startRequest struct {
 	launcher.StartRequest
 	// Uploads are attached to the first prompt.
 	Uploads []string `json:"uploads,omitempty"`
+	// Callback tells another session when this one stops.
+	Callback *callbackRequest `json:"callback,omitempty"`
+}
+
+type startResponse struct {
+	*launcher.StartResult
+	Callback map[string]string `json:"callback,omitempty"`
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
@@ -882,6 +894,16 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
+	if req.Callback != nil {
+		if s.Callbacks == nil {
+			s.fail(w, r, "", "start_session", badRequest("this Gateway cannot tell sessions when another stops"))
+			return
+		}
+		if err := s.checkCallback(r.Context(), "", *req.Callback); err != nil {
+			s.fail(w, r, "", "start_session", err)
+			return
+		}
+	}
 	if req.Images, req.Files, err = s.uploadPaths(req.Uploads); err != nil {
 		s.fail(w, r, "", "start_session", err)
 		return
@@ -897,7 +919,14 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "", "start_session", err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, res)
+	out := startResponse{StartResult: res}
+	if req.Callback != nil && res.SessionID != "" {
+		if out.Callback, err = s.registerStartCallback(res.SessionID, req.Callback); err != nil {
+			slog.Warn("callback not registered", "operation", "start_session", "session_id", res.SessionID, "error", err)
+			out.Warning = strings.TrimSpace(out.Warning + " The callback was not registered: " + err.Error())
+		}
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 // answerTrust continues (or, when declined, cancels) a new session that
@@ -980,6 +1009,7 @@ func (s *Server) archiveOne(ctx context.Context, id string) (archivedSession, bo
 		return archivedSession{}, false, err
 	}
 	stopped := res.Live != nil && !res.Live.Dormant
+	s.forgetCallback(id)
 	if res.Live != nil {
 		if err := s.Direct.Forget(ctx, id); err != nil {
 			return archivedSession{}, false, err

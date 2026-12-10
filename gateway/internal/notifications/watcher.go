@@ -58,6 +58,9 @@ type Watcher struct {
 	// Observe warms display translations when provider events arrive, even if
 	// no client currently has the conversation open.
 	Observe func(context.Context, model.Session)
+	// Transition hears every transition that deserves a push, whether or not
+	// one is sent (no FCM, a quiet project).
+	Transition func(context.Context, model.Session, model.Status)
 
 	// Debounce lets providers flush transcripts before we read them.
 	Debounce time.Duration
@@ -198,6 +201,9 @@ func (w *Watcher) Evaluate(ctx context.Context) {
 			if (kind == model.StatusCompleted || kind == model.StatusFailed) && s.CompletionRevision != "" && s.CompletionRevision == prev.completionRevision {
 				slog.Info("push skipped: completion already observed", "provider", s.Provider, "session_id", s.ID, "operation", "push", "completion_revision", s.CompletionRevision)
 				continue
+			}
+			if w.Transition != nil {
+				w.Transition(ctx, s, kind)
 			}
 			w.dispatchPush(ctx, s, kind)
 		}

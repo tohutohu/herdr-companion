@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -599,5 +600,20 @@ func Testプロジェクトの通知の段階で送る遷移を絞る(t *testing
 		if strings.Join(got, ",") != c.want {
 			t.Errorf("project %q, session %q: pushed %v, want %s", c.level, c.own, got, c.want)
 		}
+	}
+}
+
+func Test通知を送らない設定でも状態遷移はTransitionに伝える(t *testing.T) {
+	fs := &fakeSessions{}
+	w := &Watcher{Sessions: fs} // FCM なし
+	var got []model.Status
+	w.Transition = func(_ context.Context, _ model.Session, kind model.Status) { got = append(got, kind) }
+	ctx := context.Background()
+	for _, st := range []model.Status{model.StatusIdle, model.StatusRunning, model.StatusWaitingInput, model.StatusRunning, model.StatusIdle} {
+		fs.list = []model.Session{sess(st)}
+		w.Evaluate(ctx)
+	}
+	if want := []model.Status{model.StatusWaitingInput, model.StatusCompleted}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("transitions = %v, want %v", got, want)
 	}
 }
