@@ -14,7 +14,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -80,6 +79,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -89,6 +89,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboard
@@ -200,23 +202,33 @@ fun SessionDetailScreen(
     // announced, so park it on its first line instead of its tail. Holds until
     // the reader scrolls somewhere themselves.
     var readFromStart by rememberSaveable(state.sessionId) { mutableStateOf(focusLatest) }
-    LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect {
-            if (it is DragInteraction.Start) readFromStart = false
-        }
-    }
     // Whether changes scroll the newest message into view. Only the reader's
-    // own scrolls decide it: where a drag (and its fling) comes to rest.
+    // own scrolls decide it: where a drag (and its fling) or a wheel comes to rest.
     var followNewest by rememberSaveable(state.sessionId) { mutableStateOf(true) }
     // Resting inside the newest message, above its last lines, is reading it:
     // being pulled back to its end on every streamed line would lose the place.
     val followSlack = with(LocalDensity.current) { FOLLOW_SLACK.roundToPx() }
-    // Set from the reader's drag until the scroll it started comes to rest.
+    // Set from the reader's scroll until it comes to rest.
     val readerScrolling = remember { booleanArrayOf(false) }
-    LaunchedEffect(listState) {
-        launch {
-            listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) readerScrolling[0] = true }
+    // The reader's scrolls (a drag, its fling, a mouse wheel or trackpad) pass
+    // through nested scrolling; the list's own scrolls do not, and a wheel or
+    // trackpad starts no drag. Following stops the moment the reader scrolls
+    // the list, so new output arriving before the scroll comes to rest cannot
+    // pull them back; where it rests decides whether it resumes.
+    val readerScroll = remember(listState, state.sessionId) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // Sideways scrolls inside a message leave the list where it is.
+                if (available.y != 0f && listState.isScrollInProgress) {
+                    readerScrolling[0] = true
+                    followNewest = false
+                    readFromStart = false
+                }
+                return Offset.Zero
+            }
         }
+    }
+    LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
             if (!scrolling && readerScrolling[0]) {
                 readerScrolling[0] = false
@@ -648,7 +660,7 @@ fun SessionDetailScreen(
                 ) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().nestedScroll(readerScroll),
                         contentPadding = PaddingValues(vertical = 8.dp),
                         reverseLayout = true,
                     ) {
