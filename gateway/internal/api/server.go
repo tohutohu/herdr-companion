@@ -22,6 +22,7 @@ import (
 
 	"github.com/tohutohu/herdr-android-client/gateway/internal/agentupdate"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/archive"
+	"github.com/tohutohu/herdr-android-client/gateway/internal/callbacks"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/config"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/deadletter"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/directorycheck"
@@ -29,7 +30,6 @@ import (
 	"github.com/tohutohu/herdr-android-client/gateway/internal/favorites"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/files"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/forward"
-	"github.com/tohutohu/herdr-android-client/gateway/internal/callbacks"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/launcher"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/model"
 	"github.com/tohutohu/herdr-android-client/gateway/internal/notes"
