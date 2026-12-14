@@ -165,7 +165,7 @@ fun DesktopNeedsInputWindow(state: DesktopAppState, icon: Painter?) {
 }
 
 @Composable
-private fun NeedsInputContent(
+internal fun NeedsInputContent(
     rows: List<NeedsInputRow>,
     loaded: Boolean,
     error: String?,
