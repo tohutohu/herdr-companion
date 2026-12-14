@@ -2,6 +2,7 @@ package com.tohutohu.herdrcompanion.model
 
 import com.tohutohu.herdrcompanion.data.api.BackgroundTaskDto
 import com.tohutohu.herdrcompanion.data.api.SessionDto
+import com.tohutohu.herdrcompanion.ui.sessions.parseEpochMillis
 
 /** Maps the gateway's transport model to the presentation model used by both JVM clients. */
 fun SessionDto.toUiModel(): SessionUiModel = SessionUiModel(
@@ -36,6 +37,7 @@ fun SessionDto.toUiModel(): SessionUiModel = SessionUiModel(
     projectPath = projectPath,
     projectNotify = projectNotify,
     notify = notify,
+    updatedAtMillis = parseEpochMillis(updatedAt),
 )
 
 fun BackgroundTaskDto.toUiModel() = BackgroundTaskUiModel(

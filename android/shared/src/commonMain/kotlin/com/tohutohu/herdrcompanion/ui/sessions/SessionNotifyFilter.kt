@@ -4,8 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -17,14 +20,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import com.tohutohu.herdrcompanion.data.api.NotifyLevel
 import com.tohutohu.herdrcompanion.data.api.Status
 import com.tohutohu.herdrcompanion.model.SessionUiModel
+import com.tohutohu.herdrcompanion.ui.statusStyle
 
 /** Which sessions the list shows, by whether they notify. */
 enum class SessionNotifyFilter(val label: String) {
     ALL("すべてのセッション"),
     NOTIFYING("通知オンのみ"),
+    /** Only the sessions waiting for an answer ([needsInput]), longest-waiting first. */
+    NEEDS_INPUT("入力待ちのみ"),
     ;
 
     companion object {
@@ -51,28 +58,59 @@ val SessionUiModel.shownAsNotifying: Boolean
 fun List<SessionListItemUiState>.filterNotify(filter: SessionNotifyFilter): List<SessionListItemUiState> = when (filter) {
     SessionNotifyFilter.ALL -> this
     SessionNotifyFilter.NOTIFYING -> filter { it.session.shownAsNotifying }
+    SessionNotifyFilter.NEEDS_INPUT -> needsInputLongestWaitingFirst()
 }
 
-/** The filter button of the session list; tinted while a filter narrows the list. */
+/** What the list says when [filter] leaves nothing of a non-empty list. */
+fun emptyFilteredMessage(filter: SessionNotifyFilter): String = when (filter) {
+    SessionNotifyFilter.NEEDS_INPUT -> NO_NEEDS_INPUT_SESSIONS
+    else -> NO_NOTIFYING_SESSIONS
+}
+
+const val NO_NEEDS_INPUT_SESSIONS = "入力待ちのセッションはありません。"
+
+/**
+ * The filter button of the session list; tinted while a filter narrows the list.
+ * A small badge counts the sessions waiting for an answer ([needsInputCount]).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionNotifyFilterButton(
     filter: SessionNotifyFilter,
     onChange: (SessionNotifyFilter) -> Unit,
     modifier: Modifier = Modifier,
+    needsInputCount: Int = 0,
 ) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         IconButton(onClick = { open = true }) {
-            Icon(
-                Icons.Default.FilterList,
-                contentDescription = "フィルター: ${filter.label}",
-                tint = if (filter == SessionNotifyFilter.ALL) LocalContentColor.current else MaterialTheme.colorScheme.primary,
-            )
+            BadgedBox(
+                badge = {
+                    if (needsInputCount > 0) {
+                        Badge(containerColor = NEEDS_INPUT_COLOR) { Text("$needsInputCount") }
+                    }
+                },
+            ) {
+                Icon(
+                    Icons.Default.FilterList,
+                    contentDescription = "フィルター: ${filter.label}" +
+                        if (needsInputCount > 0) "、入力待ち${needsInputCount}件" else "",
+                    tint = if (filter == SessionNotifyFilter.ALL) LocalContentColor.current else MaterialTheme.colorScheme.primary,
+                )
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             SessionNotifyFilter.entries.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(option.label) },
+                    text = {
+                        Text(
+                            if (option == SessionNotifyFilter.NEEDS_INPUT && needsInputCount > 0) {
+                                "${option.label}（$needsInputCount）"
+                            } else {
+                                option.label
+                            },
+                        )
+                    },
                     trailingIcon = { if (option == filter) Icon(Icons.Default.Check, contentDescription = "選択中") },
                     onClick = {
                         open = false
@@ -83,3 +121,6 @@ fun SessionNotifyFilterButton(
         }
     }
 }
+
+/** The orange the list already uses for "Needs input" / "Needs approval". */
+val NEEDS_INPUT_COLOR: Color = statusStyle(Status.WAITING_INPUT).color

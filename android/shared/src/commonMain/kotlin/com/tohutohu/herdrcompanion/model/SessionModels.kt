@@ -43,6 +43,8 @@ data class SessionUiModel(
     val projectNotify: String? = null,
     /** The level set on this session itself, which replaces the project's; null when it follows its project. */
     val notify: String? = null,
+    /** When the session last changed, in epoch milliseconds; null when unknown. */
+    val updatedAtMillis: Long? = null,
 ) {
     /** The notification level in effect: the session's own, else its project's; null is "all". */
     val notifyLevel: String? get() = notify ?: projectNotify

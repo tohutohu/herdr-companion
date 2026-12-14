@@ -39,7 +39,10 @@ import com.tohutohu.herdrcompanion.ui.detail.reloadNotice
 import com.tohutohu.herdrcompanion.ui.sessions.ArchivedSessionSearch
 import com.tohutohu.herdrcompanion.ui.sessions.ArchivedSessionsPager
 import com.tohutohu.herdrcompanion.ui.sessions.SessionListItemUiState
+import com.tohutohu.herdrcompanion.ui.sessions.PendingInteractionSummary
 import com.tohutohu.herdrcompanion.ui.sessions.SessionRef
+import com.tohutohu.herdrcompanion.ui.sessions.needsInput
+import com.tohutohu.herdrcompanion.ui.sessions.pendingInteractionSummary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
@@ -210,6 +213,65 @@ class DesktopAppState(
         private set
     val detail: SessionDetailUiState?
         get() = selectedSessionId?.let(detailsBySession::get)
+
+    /** Whether the Need Inputs window (the sessions waiting for an answer) is open. */
+    var needsInputWindowOpen by mutableStateOf(false)
+        private set
+
+    /** Bumped to bring the Need Inputs window to the front when it is asked for again. */
+    var needsInputRaiseRequest by mutableStateOf(0)
+        private set
+
+    /** Bumped to bring the main window to the front, after a session was opened in it from Need Inputs. */
+    var mainWindowRaiseRequest by mutableStateOf(0)
+        private set
+
+    /** How many sessions wait for an answer; see [needsInput]. */
+    val needsInputCount: Int get() = sessions.count { it.session.needsInput }
+
+    /** What each waiting session asks, by session id; filled while the Need Inputs window is open. */
+    var needsInputSummaries by mutableStateOf<Map<String, NeedsInputSummaryEntry>>(emptyMap())
+        private set
+
+    fun openNeedsInputWindow() {
+        needsInputWindowOpen = true
+        needsInputRaiseRequest++
+    }
+
+    fun closeNeedsInputWindow() {
+        needsInputWindowOpen = false
+        needsInputSummaries = emptyMap()
+    }
+
+    /** Opens a waiting session where it can be answered: its own window if it has one, else the main window. */
+    fun openSessionFromNeedsInput(id: String) {
+        val inMainWindow = !isDetached(id)
+        openSession(id)
+        if (inMainWindow) mainWindowRaiseRequest++
+    }
+
+    /**
+     * Reads the pending question or approval of each waiting session whose
+     * status or update time changed since it was last read. The session list
+     * does not carry it, so this reads the conversation, once per change.
+     */
+    suspend fun loadNeedsInputSummaries(waiting: List<SessionUiModel>) {
+        val known = needsInputSummaries
+        needsInputSummaries = known.filterKeys { id -> waiting.any { it.id == id } }
+        for (session in waiting) {
+            val key = "${session.status}@${session.updatedAtMillis}"
+            if (needsInputSummaries[session.id]?.key == key) continue
+            val entry = try {
+                NeedsInputSummaryEntry(key, pendingInteractionSummary(repository.messages(session.id)), failed = false)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                logger.fine("needs-input summary failed for ${session.id}: ${error.message}")
+                NeedsInputSummaryEntry(key, null, failed = true)
+            }
+            needsInputSummaries = needsInputSummaries + (session.id to entry)
+        }
+    }
 
     fun detailFor(id: String): SessionDetailUiState? = detailsBySession[id]
 
@@ -1251,6 +1313,13 @@ class DesktopAppState(
         http.dispatcher.executorService.shutdown()
     }
 }
+
+/** A waiting session's pending question or approval, as read for the session's [key] (status and update time). */
+data class NeedsInputSummaryEntry(
+    val key: String,
+    val summary: PendingInteractionSummary?,
+    val failed: Boolean,
+)
 
 private class DesktopPendingDelivery(
     val attempt: MessageDeliveryAttempt,

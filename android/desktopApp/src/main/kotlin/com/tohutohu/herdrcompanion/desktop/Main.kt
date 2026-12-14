@@ -1,9 +1,10 @@
 package com.tohutohu.herdrcompanion.desktop
 
-import com.tohutohu.herdrcompanion.ui.sessions.NO_NOTIFYING_SESSIONS
+import com.tohutohu.herdrcompanion.ui.sessions.emptyFilteredMessage
 import com.tohutohu.herdrcompanion.ui.sessions.SessionNotifyFilter
 import com.tohutohu.herdrcompanion.ui.sessions.SessionNotifyFilterButton
 import com.tohutohu.herdrcompanion.ui.sessions.filterNotify
+import com.tohutohu.herdrcompanion.ui.sessions.NEEDS_INPUT_COLOR
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.NotificationImportant
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -53,6 +55,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -200,11 +203,21 @@ fun main() {
                 val updater = remember { DesktopUpdater(updateScope, onQuit = ::exitApplication) }
                 DesktopWindowPersistence(window)
                 LaunchedEffect(updater) { updater.startAutomaticChecks() }
+                LaunchedEffect(appState.mainWindowRaiseRequest) {
+                    if (appState.mainWindowRaiseRequest == 0) return@LaunchedEffect
+                    windowState.isMinimized = false
+                    residentState.topTab = DesktopTopTab.SESSIONS
+                    window.toFront()
+                    window.requestFocus()
+                }
                 SharedTheme {
                     SessionLinkUris(onOpen = appState::openSession) {
                         DesktopShell(appState, residentState, tearOff, api, updater, onCloseWindow = ::exitApplication)
                     }
                 }
+            }
+            if (appState.needsInputWindowOpen) {
+                DesktopNeedsInputWindow(appState, windowIcon)
             }
             for (detached in appState.detachedWindows) {
                 key(detached.sessionId) {
@@ -331,6 +344,7 @@ private fun FrameWindowScope.DesktopShell(
             Text("Herdr Companion", style = MaterialTheme.typography.headlineSmall)
             ConnectionIndicator(state.connectionState, state.connectionLabel)
             TopTabSwitch(resident)
+            NeedsInputButton(state.needsInputCount, onClick = actions::openNeedsInput)
             Spacer(Modifier.weight(1f))
             if (resident.topTab == DesktopTopTab.SESSIONS) {
             OutlinedTextField(
@@ -462,10 +476,14 @@ private fun FrameWindowScope.DesktopShell(
                             modifier = Modifier.weight(1f),
                         )
                         if (!state.showingArchived) {
-                            SessionNotifyFilterButton(notifyFilter, {
-                                notifyFilter = it
-                                DesktopPreferences.sessionNotifyFilter = it
-                            })
+                            SessionNotifyFilterButton(
+                                notifyFilter,
+                                {
+                                    notifyFilter = it
+                                    DesktopPreferences.sessionNotifyFilter = it
+                                },
+                                needsInputCount = state.needsInputCount,
+                            )
                         }
                         if (query.isNotBlank()) {
                             Text(
@@ -511,7 +529,7 @@ private fun FrameWindowScope.DesktopShell(
                                 error = state.listError,
                                 emptyMessage = when {
                                     query.isNotBlank() -> "No sessions match \"$query\"."
-                                    notifyFilter != SessionNotifyFilter.ALL && state.sessions.isNotEmpty() -> NO_NOTIFYING_SESSIONS
+                                    notifyFilter != SessionNotifyFilter.ALL && state.sessions.isNotEmpty() -> emptyFilteredMessage(notifyFilter)
                                     else -> "No sessions. Start Claude Code or Codex with New Session."
                                 },
                                 busySessionIds = state.busySessionIds,
@@ -1017,6 +1035,7 @@ private class DesktopActions(
     fun updates() = checkForUpdates()
     fun close() = closeWindow()
     fun openSession(id: String) = state.openSession(id)
+    fun openNeedsInput() = state.openNeedsInputWindow()
     val showingArchived: Boolean get() = state.showingArchived
     fun toggleArchived() = state.showArchived(!state.showingArchived)
     fun archive() = state.detail?.session?.let { state.requestArchive(it.toRef()) }
@@ -1055,6 +1074,7 @@ private fun FrameWindowScope.DesktopMenuBar(actions: DesktopActions) {
         Menu("View", mnemonic = 'V') {
             Item("Search Sessions", shortcut = KeyShortcut(Key.K, ctrl = true), onClick = actions::openSearch)
             Item("Refresh", shortcut = KeyShortcut(Key.R, ctrl = true), onClick = actions::refresh)
+            Item("Need Inputs", shortcut = KeyShortcut(Key.I, ctrl = true, shift = true), onClick = actions::openNeedsInput)
             Separator()
             CheckboxItem(
                 "Archived Sessions",
@@ -1070,6 +1090,21 @@ private fun FrameWindowScope.DesktopMenuBar(actions: DesktopActions) {
             Item("Copy Session ID", enabled = actions.hasSelectedSession(), onClick = actions::copySelectedSessionId)
             Item("Open Project Directory", enabled = actions.hasProjectDirectory(), onClick = actions::openProjectDirectory)
         }
+    }
+}
+
+/** Opens the Need Inputs window; shows how many sessions wait for an answer, in their status color. */
+@Composable
+private fun NeedsInputButton(count: Int, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        colors = if (count > 0) ButtonDefaults.textButtonColors(contentColor = NEEDS_INPUT_COLOR) else ButtonDefaults.textButtonColors(),
+    ) {
+        Icon(Icons.Default.NotificationImportant, contentDescription = null)
+        Text(
+            if (count > 0) "Need Inputs ($count)" else "Need Inputs",
+            modifier = Modifier.padding(start = 4.dp),
+        )
     }
 }
 

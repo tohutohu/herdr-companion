@@ -178,7 +178,13 @@ fun SessionListScreen(
                             TopAppBar(
                                 title = { Text("Sessions") },
                                 actions = {
-                                    onNotifyFilterChange?.let { SessionNotifyFilterButton(notifyFilter, it) }
+                                    onNotifyFilterChange?.let {
+                                        SessionNotifyFilterButton(
+                                            notifyFilter,
+                                            it,
+                                            needsInputCount = state.sessions.count { row -> row.session.needsInput },
+                                        )
+                                    }
                                     IconButton(onClick = { searchOpen = true }) {
                                         Icon(Icons.Default.Search, contentDescription = "Search sessions")
                                     }
@@ -244,7 +250,7 @@ fun SessionListScreen(
                             Text(
                                 when {
                                     query.isNotBlank() -> "No matching sessions."
-                                    notifyFilter != SessionNotifyFilter.ALL && state.sessions.isNotEmpty() -> NO_NOTIFYING_SESSIONS
+                                    notifyFilter != SessionNotifyFilter.ALL && state.sessions.isNotEmpty() -> emptyFilteredMessage(notifyFilter)
                                     else -> state.emptyMessage
                                 },
                                 modifier = Modifier.animateItem().padding(16.dp),
