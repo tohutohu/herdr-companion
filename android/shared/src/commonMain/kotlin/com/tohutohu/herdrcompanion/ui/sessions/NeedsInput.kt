@@ -47,6 +47,8 @@ data class PendingInteractionSummary(
     val text: String,
     /** When the question or approval was asked, in epoch milliseconds; null when unknown. */
     val sinceMillis: Long?,
+    /** The pending interaction itself, so it can be answered where it is listed. */
+    val interaction: InteractionDto,
 )
 
 /** The newest pending interaction in [messages], summarized for a list row; null when there is none. */
@@ -60,6 +62,7 @@ fun pendingInteractionSummary(messages: List<MessageDto>): PendingInteractionSum
             kind = if (interaction.type == "approval" || interaction.kind == "plan") NeedsInputKind.APPROVAL else NeedsInputKind.QUESTION,
             text = (interaction.translation ?: interaction).summaryText(),
             sinceMillis = parseEpochMillis(message.timestamp),
+            interaction = interaction,
         )
     }
     return null

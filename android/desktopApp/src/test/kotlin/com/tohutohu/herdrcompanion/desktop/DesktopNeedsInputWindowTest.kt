@@ -8,14 +8,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import com.tohutohu.herdrcompanion.data.api.BlockDto
+import com.tohutohu.herdrcompanion.data.api.InteractionDto
+import com.tohutohu.herdrcompanion.data.api.InteractionResponseDto
+import com.tohutohu.herdrcompanion.data.api.MessageDto
+import com.tohutohu.herdrcompanion.data.api.OptionDto
+import com.tohutohu.herdrcompanion.data.api.QuestionDto
 import com.tohutohu.herdrcompanion.data.api.Status
 import com.tohutohu.herdrcompanion.model.SessionUiModel
 import com.tohutohu.herdrcompanion.ui.sessions.NeedsInputKind
-import com.tohutohu.herdrcompanion.ui.sessions.PendingInteractionSummary
+import com.tohutohu.herdrcompanion.ui.sessions.pendingInteractionSummary
 import com.tohutohu.herdrcompanion.ui.theme.SharedTheme
 import java.io.File
 import javax.imageio.ImageIO
@@ -36,8 +43,28 @@ class DesktopNeedsInputWindowTest {
         costEstimated = null, archived = false, live = true, updatedAtMillis = now - updatedMinutesAgo * 60_000,
     )
 
-    private fun summary(text: String, kind: NeedsInputKind, minutesAgo: Long) =
-        NeedsInputSummaryEntry("k", PendingInteractionSummary("i", kind, text, now - minutesAgo * 60_000), failed = false)
+    private val question = InteractionDto(
+        id = "q1", type = "questions", state = "pending", supported = true,
+        questions = listOf(
+            QuestionDto(
+                id = "heading", type = "select", question = "見出しの訳語は「概要」と「はじめに」のどちらにしますか？",
+                options = listOf(OptionDto("概要"), OptionDto("はじめに")),
+            ),
+        ),
+    )
+
+    private val approval = InteractionDto(
+        id = "a1", type = "approval", state = "pending", supported = true,
+        title = "Bash を実行", detail = "psql -f migrate/2026_12_add_index.sql",
+        decisions = listOf("approve", "deny"),
+    )
+
+    private fun summary(interaction: InteractionDto, kind: NeedsInputKind, minutesAgo: Long) = NeedsInputSummaryEntry(
+        "k",
+        pendingInteractionSummary(listOf(MessageDto("m", "assistant", "2026-01-01T00:00:00Z", listOf(BlockDto("interaction", interaction = interaction)))))!!
+            .copy(kind = kind, sinceMillis = now - minutesAgo * 60_000),
+        failed = false,
+    )
 
     private val sessions = listOf(
         session("new", "READMEを英訳する", "herdr-android-client", Status.WAITING_INPUT, 3),
@@ -47,8 +74,8 @@ class DesktopNeedsInputWindowTest {
     )
 
     private val summaries = mapOf(
-        "new" to summary("見出しの訳語は「概要」と「はじめに」のどちらにしますか？", NeedsInputKind.QUESTION, 3),
-        "old" to summary("Bash を実行 — psql -f migrate/2026_12_add_index.sql", NeedsInputKind.APPROVAL, 95),
+        "new" to summary(question, NeedsInputKind.QUESTION, 3),
+        "old" to summary(approval, NeedsInputKind.APPROVAL, 95),
     )
 
     @Test
@@ -62,31 +89,54 @@ class DesktopNeedsInputWindowTest {
     }
 
     @Test
-    fun `項目を選ぶとそのセッションを開く`() {
-        var opened: String? = null
+    fun `セッションを移動せずにその場で承認と選択肢に答えられる`() {
+        val responses = mutableListOf<Pair<String, InteractionResponseDto>>()
         rule.setContent {
-            Content(needsInputRows(sessions, summaries)) { opened = it }
+            Content(needsInputRows(sessions, summaries), onRespond = { id, response -> responses += id to response })
         }
-        rule.onNodeWithText("Bash を実行 — psql -f migrate/2026_12_add_index.sql").assertExists()
+        rule.onNodeWithText("psql -f migrate/2026_12_add_index.sql", substring = true).assertExists()
         rule.onNodeWithText("内容を読み込み中…").assertExists()
         screenshot("needs-input-window")
-        rule.onNodeWithText("DBマイグレーションの適用").performClick()
+
+        rule.onNodeWithText("Approve").performClick()
+        rule.onNodeWithText("概要").performClick()
+        rule.onNodeWithText("Answer").performClick()
+
+        assertEquals(listOf("old", "new"), responses.map { it.first })
+        assertEquals("approve", responses[0].second.decision)
+        assertEquals("a1", responses[0].second.interactionId)
+        assertEquals("q1", responses[1].second.interactionId)
+        assertEquals(listOf("概要"), responses[1].second.answers?.get("heading")?.selected)
+    }
+
+    @Test
+    fun `セッションを開くボタンでそのセッションを開く`() {
+        var opened: String? = null
+        rule.setContent { Content(needsInputRows(sessions, summaries), onOpen = { opened = it }) }
+        rule.onAllNodesWithText("セッションを開く")[0].performClick()
         assertEquals("old", opened)
     }
 
     @Test
     fun `入力待ちが無ければ空の表示を出す`() {
-        rule.setContent { Content(emptyList()) {} }
+        rule.setContent { Content(emptyList()) }
         rule.onNodeWithText("入力待ちのセッションはありません").assertExists()
         screenshot("needs-input-window-empty")
     }
 
     @androidx.compose.runtime.Composable
-    private fun Content(rows: List<NeedsInputRow>, onOpen: (String) -> Unit) {
+    private fun Content(
+        rows: List<NeedsInputRow>,
+        onOpen: (String) -> Unit = {},
+        onRespond: (String, InteractionResponseDto) -> Unit = { _, _ -> },
+    ) {
         SharedTheme {
-            Box(Modifier.size(560.dp, 520.dp)) {
+            Box(Modifier.size(560.dp, 720.dp)) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    NeedsInputContent(rows = rows, loaded = true, error = null, nowMillis = now, onOpen = onOpen)
+                    NeedsInputContent(
+                        rows = rows, loaded = true, error = null, nowMillis = now,
+                        onOpen = onOpen, onRespond = onRespond,
+                    )
                 }
             }
         }

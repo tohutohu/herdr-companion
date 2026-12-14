@@ -127,6 +127,23 @@ fun InteractionCard(
     }
 }
 
+/**
+ * [InteractionCard] outside a transcript, such as the Mac's Need Inputs window.
+ * [accepted] are the interactions whose answer the gateway took, which stay
+ * busy until the session moves on.
+ */
+@Composable
+fun StandaloneInteractionCard(
+    interaction: InteractionDto,
+    enabled: Boolean,
+    accepted: Set<String>,
+    onRespond: (InteractionResponseDto) -> Unit,
+) {
+    CompositionLocalProvider(LocalAnsweredInteractions provides accepted) {
+        InteractionCard(interaction, enabled, onRespond)
+    }
+}
+
 private val LocalInteractionTranslated = staticCompositionLocalOf { false }
 
 @Composable

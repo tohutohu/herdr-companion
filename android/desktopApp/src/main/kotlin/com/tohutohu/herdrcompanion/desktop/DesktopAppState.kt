@@ -238,9 +238,53 @@ class DesktopAppState(
         needsInputRaiseRequest++
     }
 
+    /** Sessions whose answer from the Need Inputs window is on its way to the gateway. */
+    var needsInputAnswering by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Interactions answered from the Need Inputs window; their cards stay busy until the session moves on. */
+    var needsInputAccepted by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Why the last answer from the Need Inputs window failed, shown there. */
+    var needsInputError by mutableStateOf<String?>(null)
+        private set
+
     fun closeNeedsInputWindow() {
         needsInputWindowOpen = false
         needsInputSummaries = emptyMap()
+        needsInputAccepted = emptySet()
+        needsInputError = null
+    }
+
+    fun dismissNeedsInputError() {
+        needsInputError = null
+    }
+
+    /**
+     * Answers a waiting session's question or approval from the Need Inputs
+     * window, without opening the session, then refreshes the list so the row
+     * leaves, or shows the session's next question.
+     */
+    fun respondFromNeedsInput(sessionId: String, response: InteractionResponseDto) {
+        if (closed || sessionId in needsInputAnswering) return
+        needsInputAnswering = needsInputAnswering + sessionId
+        needsInputError = null
+        scope.launch {
+            try {
+                repository.respond(sessionId, response)
+                needsInputAccepted = needsInputAccepted + response.interactionId
+                refreshSessionsNow(userInitiated = false)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                val mapped = error.toDesktopGatewayError()
+                needsInputError = mapped.message
+                logger.warning("needs-input response failed: ${mapped.kind}")
+            } finally {
+                needsInputAnswering = needsInputAnswering - sessionId
+            }
+        }
     }
 
     /** Opens a waiting session where it can be answered: its own window if it has one, else the main window. */

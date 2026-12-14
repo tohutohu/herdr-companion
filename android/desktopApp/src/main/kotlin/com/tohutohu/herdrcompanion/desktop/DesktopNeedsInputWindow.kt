@@ -1,6 +1,5 @@
 package com.tohutohu.herdrcompanion.desktop
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +18,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,8 +36,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuBar
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.rememberWindowState
+import com.tohutohu.herdrcompanion.data.api.InteractionDto
+import com.tohutohu.herdrcompanion.data.api.InteractionResponseDto
 import com.tohutohu.herdrcompanion.model.SessionUiModel
 import com.tohutohu.herdrcompanion.model.headline
+import com.tohutohu.herdrcompanion.ui.detail.StandaloneInteractionCard
 import com.tohutohu.herdrcompanion.ui.sessions.NEEDS_INPUT_COLOR
 import com.tohutohu.herdrcompanion.ui.sessions.NeedsInputKind
 import com.tohutohu.herdrcompanion.ui.sessions.needsInput
@@ -58,6 +61,8 @@ internal data class NeedsInputRow(
     val summaryFailed: Boolean,
     /** When the session started waiting, in epoch milliseconds; null when unknown. */
     val sinceMillis: Long?,
+    /** The pending question or approval to answer in place; null until read, or when there is none to show. */
+    val interaction: InteractionDto? = null,
 )
 
 /** The waiting sessions with what each asks, longest-waiting first. */
@@ -75,6 +80,7 @@ internal fun needsInputRows(
             summaryFailed = entry?.failed == true,
             // The question's own time is when the wait began; the session's update time stands in.
             sinceMillis = summary?.sinceMillis ?: session.updatedAtMillis,
+            interaction = summary?.interaction,
         )
     }
     .sortedLongestWaitingFirst({ it.session.id }, { it.sinceMillis })
@@ -102,8 +108,8 @@ private fun sinceLabel(sinceMillis: Long, nowMillis: Long): String {
 
 /**
  * The sessions stopped on a question or an approval, in a window of their own,
- * so the user sees at a glance what waits for them. Choosing one opens it where
- * it is answered. It reads the main window's session list, so it updates on
+ * so the user sees at a glance what waits for them and answers each one in place,
+ * without moving between sessions; the session opens on request. It reads the main window's session list, so it updates on
  * the same poll and gateway events.
  */
 @Composable
@@ -155,9 +161,12 @@ fun DesktopNeedsInputWindow(state: DesktopAppState, icon: Painter?) {
                 NeedsInputContent(
                     rows = needsInputRows(waiting, state.needsInputSummaries),
                     loaded = state.listLoaded,
-                    error = state.listError,
+                    error = state.needsInputError ?: state.listError,
                     nowMillis = now,
                     onOpen = state::openSessionFromNeedsInput,
+                    answering = state.needsInputAnswering,
+                    accepted = state.needsInputAccepted,
+                    onRespond = state::respondFromNeedsInput,
                 )
             }
         }
@@ -171,6 +180,9 @@ internal fun NeedsInputContent(
     error: String?,
     nowMillis: Long,
     onOpen: (String) -> Unit,
+    answering: Set<String> = emptySet(),
+    accepted: Set<String> = emptySet(),
+    onRespond: (sessionId: String, InteractionResponseDto) -> Unit = { _, _ -> },
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -180,7 +192,7 @@ internal fun NeedsInputContent(
             Column(Modifier.weight(1f)) {
                 Text("Need Inputs", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "質問・承認で止まっているセッション（待ちが長い順）",
+                    "質問・承認で止まっているセッション（待ちが長い順）。ここで回答できます",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -201,7 +213,14 @@ internal fun NeedsInputContent(
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(rows, key = { it.session.id }) { row ->
-                    NeedsInputRowView(row, nowMillis, onClick = { onOpen(row.session.id) })
+                    NeedsInputRowView(
+                        row = row,
+                        nowMillis = nowMillis,
+                        answering = row.session.id in answering,
+                        accepted = accepted,
+                        onOpen = { onOpen(row.session.id) },
+                        onRespond = { onRespond(row.session.id, it) },
+                    )
                     HorizontalDivider()
                 }
             }
@@ -229,15 +248,19 @@ private fun NeedsInputEmpty(modifier: Modifier) {
 }
 
 @Composable
-private fun NeedsInputRowView(row: NeedsInputRow, nowMillis: Long, onClick: () -> Unit) {
+private fun NeedsInputRowView(
+    row: NeedsInputRow,
+    nowMillis: Long,
+    answering: Boolean,
+    accepted: Set<String>,
+    onOpen: () -> Unit,
+    onRespond: (InteractionResponseDto) -> Unit,
+) {
     val session = row.session
     val project = session.project.ifBlank { session.cwd.orEmpty() }.substringAfterLast('/')
     Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KindChip(row.kind)
@@ -257,20 +280,35 @@ private fun NeedsInputRowView(row: NeedsInputRow, nowMillis: Long, onClick: () -
                 )
             }
         }
-        Text(
-            session.headline(),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            row.summary ?: if (row.summaryFailed) "内容を読み込めませんでした。開いて確認してください。" else "内容を読み込み中…",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (row.summary != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                session.headline(),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            // Answering happens here; the session itself is one click away for context.
+            TextButton(onClick = onOpen) { Text("セッションを開く") }
+        }
+        val interaction = row.interaction
+        if (interaction != null) {
+            StandaloneInteractionCard(
+                interaction = interaction,
+                enabled = !answering,
+                accepted = accepted,
+                onRespond = onRespond,
+            )
+        } else {
+            Text(
+                row.summary ?: if (row.summaryFailed) "内容を読み込めませんでした。セッションを開いて確認してください。" else "内容を読み込み中…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
